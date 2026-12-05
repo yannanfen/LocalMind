@@ -5,6 +5,7 @@ target/
 
 # Local dev-stack archives and data
 .devstack/
+data/
 logs/
 
 # IDE

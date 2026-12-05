@@ -10,12 +10,21 @@ spring:
     time-zone: Asia/Shanghai
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   ai:
     # M0 只引入 Spring AI 依赖，尚未接入模型调用（不发起任何网络请求）。
     # starter 的 OpenAI 自动配置在缺少 spring.ai.openai.api-key 时会导致上下文启动失败，
-    # 这里给一个显式占位值；AI-05 接入时用 localmind.ai.* 的真实 provider 配置覆盖。
+    # 这里指向 SiliconFlow：M1 只用 EmbeddingModel，M3 的对话客户端会单独按
+    # localmind.ai.provider 构造 DeepSeek ChatClient。
     openai:
-      api-key: ${SPRING_AI_OPENAI_API_KEY:localmind-m0-placeholder}
+      api-key: ${SILICONFLOW_API_KEY:localmind-m0-placeholder}
+      base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn}
+      embedding:
+        options:
+          model: ${EMBEDDING_MODEL:BAAI/bge-m3}
   datasource:
     url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3307}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
     username: ${MYSQL_USER:localmind}
@@ -63,6 +72,28 @@ localmind:
     issuer: localmind
   seed:
     enabled: ${SEED_ENABLED:true}
+  ai:
+    provider:
+      base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: ${DEEPSEEK_MODEL:deepseek-chat}
+      timeout: 30s
+    embedding:
+      base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn}
+      api-key: ${SILICONFLOW_API_KEY:}
+      model: ${EMBEDDING_MODEL:BAAI/bge-m3}
+      dimension: 1024
+      batch-size: 16
+    es:
+      uris: ${ES_URIS:http://127.0.0.1:9200}
+      index: ${ES_INDEX:localmind_kb}
+    vector-store: ${VECTOR_STORE:memory}
+    retrieval:
+      top-k: 5
+      min-score: 0.65
+      timeout: 800ms
+    kb:
+      storage-dir: ${KB_STORAGE_DIR:data/kb}
 
 springdoc:
   api-docs:
@@ -75,6 +106,10 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus
+  health:
+    elasticsearch:
+      # 本地便携栈默认不装 ES（vector-store=memory），避免健康检查把整体置为 DOWN
+      enabled: ${ES_HEALTH:false}
   endpoint:
     health:
       show-details: never

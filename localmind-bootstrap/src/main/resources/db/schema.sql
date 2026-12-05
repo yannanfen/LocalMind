@@ -199,13 +199,17 @@ CREATE TABLE IF NOT EXISTS `kb_document` (
     `doc_type`    VARCHAR(20)     NOT NULL COMMENT 'FAQ/PRODUCT/POLICY/ORDER_RULE 等',
     `title`       VARCHAR(200)    NOT NULL,
     `file_path`   VARCHAR(500)    NOT NULL COMMENT '原始文件路径或对象存储 key',
+    `size`        BIGINT          NOT NULL DEFAULT 0 COMMENT '文件字节数',
+    `content_type` VARCHAR(100)   DEFAULT NULL COMMENT '原始 MIME',
+    `owner_id`    BIGINT UNSIGNED DEFAULT NULL COMMENT '上传人（商家用户）',
     `status`      VARCHAR(20)     NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/PARSING/INDEXING/READY/FAILED',
     `error_msg`   VARCHAR(500)    DEFAULT NULL COMMENT '失败原因',
     `chunk_count` INT             NOT NULL DEFAULT 0 COMMENT '切分后的 chunk 数',
     `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
-    KEY `idx_shop_status` (`shop_id`, `status`)
+    KEY `idx_shop_status` (`shop_id`, `status`),
+    KEY `idx_owner` (`owner_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '知识库文档';
 
 CREATE TABLE IF NOT EXISTS `kb_chunk` (

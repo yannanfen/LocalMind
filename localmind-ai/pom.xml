@@ -47,6 +47,13 @@
             <version>2.9.2</version>
         </dependency>
 
+        <!-- pdf/docx 的真实解析器；tika-core 只有探测能力 -->
+        <dependency>
+            <groupId>org.apache.tika</groupId>
+            <artifactId>tika-parsers-standard-package</artifactId>
+            <version>2.9.2</version>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>

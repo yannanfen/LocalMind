@@ -35,6 +35,19 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '店铺详情' }
   },
   {
+    path: '/products/:id',
+    name: 'product-detail',
+    component: () => import('@/views/ProductDetailView.vue'),
+    meta: { title: '商品详情', hideHeader: false }
+  },
+  {
+    path: '/seckill',
+    name: 'seckill',
+    component: () => import('@/views/PlaceholderView.vue'),
+    props: { title: '秒杀专区' },
+    meta: { title: '秒杀专区', hideHeader: false }
+  },
+  {
     path: '/cart',
     name: 'cart',
     component: () => import('@/views/CartView.vue'),

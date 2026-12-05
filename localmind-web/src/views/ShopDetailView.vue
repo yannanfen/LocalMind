@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Location } from '@element-plus/icons-vue'
+import { ArrowLeft, Location, Picture } from '@element-plus/icons-vue'
 
 import { fetchShopProducts } from '@/api/product'
 import { fetchShopDetail } from '@/api/shop'
 import { useCartStore } from '@/stores/cart'
-import type { Product, Shop } from '@/types/api'
+import type { EntityId, Product, Shop } from '@/types/api'
 import { formatDateTime, formatMoney } from '@/utils/format'
 
 const route = useRoute()
+const router = useRouter()
 const cart = useCartStore()
 
 const shopId = computed(() => String(route.params.id ?? ''))
@@ -88,6 +89,10 @@ async function addToCart(product: Product): Promise<void> {
   ElMessage.success(`已将「${product.name}」加入购物车`)
 }
 
+function openProduct(productId: EntityId): void {
+  void router.push({ name: 'product-detail', params: { id: String(productId) } })
+}
+
 watch(shopId, () => {
   void load()
 }, { immediate: true })
@@ -154,10 +159,26 @@ watch(shopId, () => {
         <el-empty v-if="products.length === 0" description="本店暂无商品" />
 
         <div v-else class="card-grid card-grid--products">
-          <article v-for="product in products" :key="product.id" class="product-card">
+          <article
+            v-for="product in products"
+            :key="product.id"
+            class="product-card product-card--clickable"
+            role="link"
+            tabindex="0"
+            @click="openProduct(product.id)"
+            @keyup.enter="openProduct(product.id)"
+          >
+            <div class="product-card__media" aria-hidden="true">
+              <el-icon><Picture /></el-icon>
+            </div>
             <div class="product-card__head">
-              <h3>{{ product.name }}</h3>
-              <el-tag v-if="product.status !== 1" type="info" size="small">已下架</el-tag>
+              <h3 class="product-card__title">{{ product.name }}</h3>
+              <el-tag
+                :type="product.status === 1 ? 'success' : 'info'"
+                size="small"
+              >
+                {{ product.status === 1 ? '在售' : '已下架' }}
+              </el-tag>
             </div>
             <p class="product-card__desc">{{ product.description || '暂无描述' }}</p>
             <div class="product-card__foot">
@@ -169,7 +190,7 @@ watch(shopId, () => {
                 type="primary"
                 size="small"
                 :disabled="product.status !== 1 || product.stock <= 0"
-                @click="addToCart(product)"
+                @click.stop="addToCart(product)"
               >
                 {{ product.stock <= 0 ? '已售罄' : '加入购物车' }}
               </el-button>
@@ -180,3 +201,47 @@ watch(shopId, () => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.product-card--clickable {
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.product-card--clickable:hover,
+.product-card--clickable:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: var(--lm-shadow-hover);
+  border-color: #bfdbfe;
+  outline: none;
+}
+
+.product-card__media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 140px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eff6ff, #e0f2fe);
+  color: #93c5fd;
+  font-size: 40px;
+}
+
+.product-card__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.product-card__desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.product-card--clickable:hover .product-card__title,
+.product-card--clickable:focus-visible .product-card__title {
+  color: var(--lm-primary);
+}
+</style>

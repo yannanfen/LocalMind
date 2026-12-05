@@ -25,6 +25,8 @@ import com.localmind.trade.product.entity.Product;
 import com.localmind.trade.product.mapper.ProductMapper;
 import com.localmind.trade.shop.service.ShopService;
 import com.localmind.trade.support.TradeStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +65,10 @@ import java.util.stream.Collectors;
  * 超时关单并发），其他状态抛 {@code CONFLICT("订单状态已变更")}。库存回补、券释放、
  * ZSet 移除与 Outbox 只在抢占成功后执行一次。
  *
+ * <p><b>超时关单与支付回调</b>：{@link #cancelInternal(String, String)} 复用同一条件更新与副作用，
+ * 但订单不存在/状态已变更时静默返回，供 {@code OrderTimeoutJob} 调用；{@link #markPaid(String, String)}
+ * 用 {@code WHERE order_no=? AND status='CREATED'} 完成 {@code CREATED -> PAID}，重复回调幂等。
+ *
  * <p><b>Redis 与事务的边界</b>：ZSet 写入/移除在数据库写之后、仍在事务方法内执行。若后续提交阶段
  * 失败（如数据库连接中断），数据库回滚而 ZSet 变更无法随事务回滚，会留下与订单状态不一致的
  * 成员；这是有意的取舍——超时任务 {@code OrderTimeoutJob}（TR-24）扫描到该成员时会按订单
@@ -97,10 +103,17 @@ public class OrderService {
 
     private static final String EVENT_TYPE_ORDER_CANCELLED = "ORDER_CANCELLED";
 
+    private static final String EVENT_TYPE_ORDER_PAID = "ORDER_PAID";
+
     /** 用户主动取消的 Outbox 事件原因；超时关单（TR-24）会传 {@code TIMEOUT}。 */
     private static final String CANCEL_REASON_USER = "USER_CANCEL";
 
+    /** 超时关单的取消原因，公开给 {@code OrderTimeoutJob} 复用，避免字面量散落。 */
+    public static final String CANCEL_REASON_TIMEOUT = "TIMEOUT";
+
     private static final String OUTBOX_STATUS_NEW = "NEW";
+
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     private final ShopService shopService;
     private final ProductMapper productMapper;
@@ -302,6 +315,89 @@ public class OrderService {
     }
 
     /**
+     * 超时关单（TR-24）：由 {@code OrderTimeoutJob} 每 30 秒调用，没有登录用户上下文。
+     *
+     * <p><b>不抛业务异常</b>：订单不存在、已取消、已支付/已完成都直接返回。扫描任务拿到的是
+     * Redis 里的历史成员，可能与数据库状态不一致（见类注释“Redis 与事务的边界”）；若这里抛
+     * {@code CONFLICT}，30 秒一轮的任务会持续报错。任务侧无论结果如何都会移除 ZSet 成员。
+     *
+     * <p><b>并发控制与 {@link #cancel(Long, String)} 相同</b>：预读状态只做快速过滤，
+     * {@code WHERE id=? AND status='CREATED'} 的条件更新才是取消权的唯一裁决点，抢占成功才执行
+     * {@link #finishCancel(Order, String)}，保证回补库存/释放券/写 Outbox 不会重复。
+     *
+     * @param orderNo 业务订单号，空值直接返回
+     * @param reason  取消原因，原样写入 {@code ORDER_CANCELLED} 事件负载（超时为 {@code TIMEOUT}）
+     */
+    @Transactional
+    public void cancelInternal(String orderNo, String reason) {
+        if (orderNo == null || orderNo.isBlank()) {
+            return;
+        }
+        Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                .eq(Order::getOrderNo, orderNo));
+        if (order == null || !OrderStatus.CREATED.equals(order.getStatus())) {
+            // 订单不存在，或已取消/已支付：超时关单无事可做，静默返回
+            return;
+        }
+
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId())
+                .eq(Order::getStatus, OrderStatus.CREATED)
+                .set(Order::getStatus, OrderStatus.CANCELLED)
+                .set(Order::getCancelledAt, LocalDateTime.now(ZONE)));
+        if (updated == 0) {
+            // 预读之后被用户取消或支付回调抢先：重查仅为区分“已取消（幂等）”与“已支付（放行）”，两种都不产生副作用
+            Order latest = orderMapper.selectById(order.getId());
+            if (latest == null || !OrderStatus.CANCELLED.equals(latest.getStatus())) {
+                log.debug("超时关单跳过 orderNo={}：状态已变更为 {}",
+                        orderNo, latest == null ? "UNKNOWN" : latest.getStatus());
+            }
+            return;
+        }
+
+        finishCancel(order, reason);
+    }
+
+    /**
+     * 支付成功回调的订单状态流转 {@code CREATED -> PAID}（TR-25）。
+     *
+     * <p><b>幂等</b>：条件更新 {@code WHERE order_no=? AND status='CREATED'} 是唯一裁决点，与用户取消/
+     * 超时关单并发时只有一方能成功。影响 0 行时重查：已是 {@code PAID} 视为重复回调，直接返回且
+     * 不重复写 Outbox；订单不存在返回 {@code NOT_FOUND}；其余状态（{@code CANCELLED}/{@code COMPLETED}）
+     * 返回 {@code CONFLICT("订单状态已变更")}，保证“已取消订单回调不置 PAID”。
+     *
+     * <p>ZSet 成员的清理不在这里做：支付回调方在成功后移除；即使漏删，{@code OrderTimeoutJob}
+     * 扫到非 {@code CREATED} 的订单也会清掉成员且不产生副作用。
+     *
+     * @param orderNo 业务订单号
+     * @param payNo   支付流水号，写入 {@code ORDER_PAID} 事件负载
+     * @throws BizException {@code NOT_FOUND} 订单不存在；{@code CONFLICT} 状态不是 {@code CREATED}
+     */
+    @Transactional
+    public void markPaid(String orderNo, String payNo) {
+        LocalDateTime paidAt = LocalDateTime.now(ZONE);
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getOrderNo, orderNo)
+                .eq(Order::getStatus, OrderStatus.CREATED)
+                .set(Order::getStatus, OrderStatus.PAID)
+                .set(Order::getPaidAt, paidAt));
+        if (updated == 0) {
+            Order latest = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                    .eq(Order::getOrderNo, orderNo));
+            if (latest == null) {
+                throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+            }
+            if (OrderStatus.PAID.equals(latest.getStatus())) {
+                // 重复回调：幂等成功，不重复发 ORDER_PAID
+                return;
+            }
+            throw new BizException(ErrorCode.CONFLICT, "订单状态已变更");
+        }
+
+        outboxEventMapper.insert(buildOrderPaidEvent(orderNo, payNo, paidAt));
+    }
+
+    /**
      * 取消成功后的公共副作用，供用户取消（TR-23）与超时关单 {@code cancelInternal}
      * （TR-24）复用。
      *
@@ -429,8 +525,8 @@ public class OrderService {
      * 构造 {@code ORDER_CANCELLED} 发件箱事件。
      *
      * <p>负载只带下游关单/退款需要的键：订单号、取消原因（{@code USER_CANCEL} 或超时关单的
-     * {@code TIMEOUT}）、操作用户。用户主动取消时 {@code userId} 为下单人；超时关单没有操作者，
-     * 由 TR-24 传入可空值。序列化失败同样属于不可恢复的编程错误。
+     * {@code TIMEOUT}）、下单用户。超时关单没有操作者，{@code userId} 仍取下单人，便于下游按用户
+     * 定位；{@code reason} 由调用方原样传入。序列化失败同样属于不可恢复的编程错误。
      */
     private OutboxEvent buildOrderCancelledEvent(Order order, String reason) {
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -443,6 +539,28 @@ public class OrderService {
         event.setAggregateId(order.getOrderNo());
         event.setEventType(EVENT_TYPE_ORDER_CANCELLED);
         event.setPayload(toJson(payload, EVENT_TYPE_ORDER_CANCELLED));
+        event.setStatus(OUTBOX_STATUS_NEW);
+        event.setRetryCount(0);
+        return event;
+    }
+
+    /**
+     * 构造 {@code ORDER_PAID} 发件箱事件。
+     *
+     * <p>负载只带支付回调消费方需要的三个键（TR-25）：订单号、支付流水号、支付时间字符串。
+     * 时间统一格式化为 {@code yyyy-MM-dd HH:mm:ss}，避免下游依赖 Jackson 的 JavaTimeModule。
+     */
+    private OutboxEvent buildOrderPaidEvent(String orderNo, String payNo, LocalDateTime paidAt) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderNo", orderNo);
+        payload.put("payNo", payNo);
+        payload.put("paidAt", paidAt.format(PAYLOAD_TIME_FORMAT));
+
+        OutboxEvent event = new OutboxEvent();
+        event.setAggregateType(AGGREGATE_TYPE_ORDER);
+        event.setAggregateId(orderNo);
+        event.setEventType(EVENT_TYPE_ORDER_PAID);
+        event.setPayload(toJson(payload, EVENT_TYPE_ORDER_PAID));
         event.setStatus(OUTBOX_STATUS_NEW);
         event.setRetryCount(0);
         return event;

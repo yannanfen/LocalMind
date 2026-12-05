@@ -11,6 +11,7 @@
 [CmdletBinding()]
 param(
     [string]$Root,
+    [string]$Include = '',
     [switch]$Force
 )
 
@@ -24,7 +25,7 @@ $downloads = Join-Path $Root 'downloads'
 New-Item -ItemType Directory -Force -Path $downloads | Out-Null
 
 $items = @(
-    @{ Name = 'Redis-x64-5.0.14.1.zip';                 Url = 'https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip'; MinMB = 3 }
+    @{ Name = 'Redis-x64-5.0.14.1.zip';                 Url = 'https://ghfast.top/https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip'; MinMB = 3 }
     @{ Name = 'kafka_2.13-3.8.0.tgz';                   Url = 'https://mirrors.huaweicloud.com/apache/kafka/3.8.0/kafka_2.13-3.8.0.tgz'; MinMB = 100 }
     @{ Name = 'elasticsearch-8.15.0-windows-x86_64.zip'; Url = 'https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.15.0-windows-x86_64.zip'; MinMB = 400 }
     @{ Name = 'elasticsearch-analysis-ik-8.15.0.zip';   Url = 'https://release.infinilabs.com/analysis-ik/stable/elasticsearch-analysis-ik-8.15.0.zip'; MinMB = 4 }
@@ -34,6 +35,7 @@ $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
 if (-not $curl) { throw 'curl.exe not found (Windows 10+ ships it; check PATH)' }
 
 foreach ($item in $items) {
+    if ($Include -and ($item.Name -notmatch $Include)) { continue }
     $out = Join-Path $downloads $item.Name
     if (-not $Force -and (Test-Path $out) -and ((Get-Item $out).Length -ge ($item.MinMB * 1MB))) {
         Write-Host ('[skip] {0} ({1:N1} MB)' -f $item.Name, ((Get-Item $out).Length / 1MB))

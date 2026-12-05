@@ -21,5 +21,10 @@
             <artifactId>localmind-common</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.localmind</groupId>
+            <artifactId>localmind-trade</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 </project>

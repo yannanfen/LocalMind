@@ -7,8 +7,49 @@ spring:
     name: localmind
   jackson:
     default-property-inclusion: non_null
+    time-zone: Asia/Shanghai
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3307}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
+    username: ${MYSQL_USER:localmind}
+    password: ${MYSQL_PASSWORD:localmind}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: localmind-hikari
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      validation-timeout: 2000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      continue-on-error: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+localmind:
+  jwt:
+    secret: ${JWT_SECRET:localmind-dev-secret-change-me-in-production-0123456789}
+    access-ttl: 2h
+    refresh-ttl: 7d
+    issuer: localmind
+  seed:
+    enabled: ${SEED_ENABLED:true}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
 
 management:
   endpoints:
@@ -33,4 +74,4 @@ logging:
     root: INFO
     com.localmind: INFO
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{36} - %msg%n"

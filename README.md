@@ -2,16 +2,17 @@
 
 > AI 原生本地生活服务平台：能扛秒杀、能查订单、能语音对话的「AI 店长」。
 
-[![CI](https://github.com/OWNER/localmind/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/localmind/actions/workflows/ci.yml)
+[![CI](https://github.com/yannanfen/localmind/actions/workflows/ci.yml/badge.svg)](https://github.com/yannanfen/localmind/actions/workflows/ci.yml)
 
-> 仓库地址与徽章中的 `OWNER` 将在发布到 GitHub 时替换。
+> 仓库地址：https://github.com/yannanfen/localmind
 
 ## 项目状态
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | D1 | 多模块骨架、统一返回/异常、Actuator、Compose、CI、ADR | ✅ 已完成 |
-| D2–D5 | 账号权限、商家商品、券/订单/支付、前端骨架 | 🚧 进行中 |
+| D2 | 账号/商家/店铺/商品、JWT + RBAC、种子数据、OpenAPI | ✅ 已完成 |
+| D3–D5 | 券/订单/支付、前端骨架 | 🚧 进行中 |
 | D6–D10 | 秒杀、Kafka 最终一致、二级缓存、限流、压测 | ⏳ 待开始 |
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测 | ⏳ 待开始 |
 | D16–D20 | 语音（可选）、可观测、复测、开源发布 | ⏳ 待开始 |
@@ -71,7 +72,9 @@ flowchart LR
 
 ## 快速开始
 
-前置：JDK 21、Maven 3.9+。有 Docker 时可直接起依赖：
+前置：JDK 21、Maven 3.9+。
+
+### 方式一：Docker Compose（Linux / macOS / CI）
 
 ```bash
 cp .env.example .env
@@ -80,16 +83,40 @@ mvn -DskipTests package
 java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
 ```
 
+### 方式二：Windows 便携栈（无 Docker）
+
+复用本机 MySQL 8.0 二进制，在 **3307** 起一个独立数据目录的实例，不触碰已有 3306：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
+mvn -DskipTests package
+java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
+```
+
+停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
+[docs/dev/local-stack.md](docs/dev/local-stack.md)。
+
 验证：
 
 ```bash
 curl http://localhost:8080/actuator/health      # {"status":"UP"}
 curl http://localhost:8080/api/system/info      # 模块与版本
+curl http://localhost:8080/api/v1/shops         # 公开店铺列表（含种子店铺）
 ```
 
+Swagger UI：<http://localhost:8080/swagger-ui.html>
+
+种子账号（仅本地）：
+
+| 角色 | 手机号 | 密码 |
+|---|---|---|
+| 管理员 | 13800000000 | Admin@123 |
+| 商家 | 13900000001 | Merchant@123 |
+| 普通用户 | 13700000001 | User@12345 |
+
 > 当前开发机没有 Docker（无 WSL2/Hyper-V），本地依赖使用便携版
-> MySQL / Redis / Kafka / Elasticsearch，端口与上表一致；脚本在 D2 前补齐。
-> Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
+> MySQL / Redis / Kafka / Elasticsearch；MySQL 3307 已可用，Redis/Kafka/ES
+> 脚本随 D5/D7/D11 补齐。Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
 
 ## 目录结构
 

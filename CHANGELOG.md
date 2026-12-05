@@ -6,7 +6,20 @@
 
 ### Added
 
-- D2 起：账号权限、商家商品、券/订单/支付。
+- 时间线（2026.12 – 2027.01）：账号、商家、店铺、商品域与 JWT + RBAC 鉴权。
+- `localmind-common`：`ApiResponse` 带 traceId、`PageResult`、`TraceFilter`/`TraceContext`、
+  `BaseEntity` + 审计字段自动填充、JWT 签发校验与认证过滤器、统一 401/403 JSON。
+- `localmind-trade`：注册/登录/刷新、商家入驻与审核、店铺与商品 CRUD（乐观锁）、
+  状态常量与归属校验。
+- `localmind-admin`：商家审核接口（`/api/v1/admin/merchants`）。
+- `db/schema.sql` 与幂等种子数据（admin/商家/用户/店铺/商品）。
+- 本地便携栈：`scripts/dev-up.ps1`、`scripts/dev-down.ps1`、`docs/dev/local-stack.md`，
+  复用本机 MySQL 8.0 二进制在 3307 起独立实例。
+- Swagger UI（springdoc 2.8.13）与 CORS 配置。
+
+### Changed
+
+- 快速开始拆分为 Docker Compose 与 Windows 便携栈两种方式。
 
 ## [0.1.0] - 2026-12-05
 

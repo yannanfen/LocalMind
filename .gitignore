@@ -1,31 +1,31 @@
-# Java / Maven
+# Build output
 target/
-*.class
 *.jar
-!.mvn/wrapper/maven-wrapper.jar
+*.class
+
+# Local dev-stack archives and data
+.devstack/
+logs/
 
 # IDE
 .idea/
 *.iml
+*.ipr
+*.iws
 .vscode/
-.settings/
-.project
-.classpath
 
-# Frontend
-node_modules/
-dist/
-.vite/
-
-# Env & secrets
-.env
-.env.local
-*.pem
-*.p12
-
-# Logs & runtime
-*.log
-*.pid
-logs/
+# OS
 .DS_Store
 Thumbs.db
+
+# Secrets / local config
+.env
+*.local.yml
+*.local.yaml
+
+# Logs
+*.log
+
+# Frontend (D4 起)
+node_modules/
+dist/

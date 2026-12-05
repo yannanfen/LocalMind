@@ -142,3 +142,19 @@ CREATE TABLE IF NOT EXISTS `outbox_event` (
     PRIMARY KEY (`id`),
     KEY `idx_status_next` (`status`, `next_retry_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '事务性发件箱';
+
+CREATE TABLE IF NOT EXISTS `payment` (
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `pay_no`      VARCHAR(40)     NOT NULL COMMENT '渠道支付流水号',
+    `order_no`    VARCHAR(32)     NOT NULL COMMENT '业务订单号',
+    `channel`     VARCHAR(20)     DEFAULT NULL COMMENT '支付渠道，Mock 为 MOCK',
+    `amount`      DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '回调支付金额',
+    `status`      VARCHAR(16)     NOT NULL DEFAULT 'INIT' COMMENT 'INIT/SUCCESS/FAILED',
+    `raw_payload` JSON            NULL COMMENT '渠道原始回调报文',
+    `paid_at`     DATETIME        DEFAULT NULL COMMENT '支付成功时间',
+    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_pay_no` (`pay_no`),
+    UNIQUE KEY `uk_order_no` (`order_no`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '支付流水';

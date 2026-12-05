@@ -1,12 +1,17 @@
 package com.localmind.trade.order.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.localmind.common.api.PageResult;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import com.localmind.trade.coupon.dto.CouponUseResult;
 import com.localmind.trade.coupon.service.CouponService;
 import com.localmind.trade.order.dto.CreateOrderRequest;
+import com.localmind.trade.order.dto.OrderBrief;
 import com.localmind.trade.order.dto.OrderResponse;
 import com.localmind.trade.order.dto.StockLine;
 import com.localmind.trade.order.entity.Order;
@@ -38,7 +43,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 普通订单下单。
+ * 普通订单：下单、详情、我的订单与取消。
  *
  * <p><b>下单顺序</b>（与《详细设计》§3.4 一致）：校验店铺营业 → 校验商品属于本店且在售 →
  * 按 {@code productId} 升序扣减库存 → 计算金额并锁定券 → 生成订单号 → 写订单/明细/Outbox →
@@ -49,10 +54,19 @@ import java.util.stream.Collectors;
  * {@link CouponService#lockForUse(Long, Long, Long, BigDecimal)} 计算并已收敛上限，
  * {@code payAmount} 再做一次 {@code total - discount} 的下限保护（不小于 0.01 元）。
  *
- * <p><b>Redis 与事务的边界</b>：ZSet 写入在数据库写之后、仍在事务方法内执行。若后续提交阶段
- * 失败（如数据库连接中断），数据库回滚而 ZSet 条目无法随事务回滚，会留下指向不存在订单的
- * 成员；这是有意的取舍——超时任务 {@code OrderTimeoutJob}（TR-24）扫描到该成员时会因订单
- * 不存在而直接移除，不会重复关单，也不会产生业务副作用。
+ * <p><b>归属校验</b>：订单只按 {@code order_no} 查询，再在内存中比对 {@code user_id}；
+ * 不存在、非本人统一返回 {@code NOT_FOUND("订单不存在")}，不区分“不存在”和“不是你的”，
+ * 避免通过错误信息探测他人订单。
+ *
+ * <p><b>取消的并发控制</b>：先校验拥有者与状态，再用 {@code WHERE id=? AND status='CREATED'}
+ * 条件更新抢占取消权；影响行数为 0 时重查，已 {@code CANCELLED} 视为幂等成功（重复点击、
+ * 超时关单并发），其他状态抛 {@code CONFLICT("订单状态已变更")}。库存回补、券释放、
+ * ZSet 移除与 Outbox 只在抢占成功后执行一次。
+ *
+ * <p><b>Redis 与事务的边界</b>：ZSet 写入/移除在数据库写之后、仍在事务方法内执行。若后续提交阶段
+ * 失败（如数据库连接中断），数据库回滚而 ZSet 变更无法随事务回滚，会留下与订单状态不一致的
+ * 成员；这是有意的取舍——超时任务 {@code OrderTimeoutJob}（TR-24）扫描到该成员时会按订单
+ * 当前状态幂等处理，不会重复关单，也不会产生业务副作用。
  */
 @Service
 public class OrderService {
@@ -66,6 +80,11 @@ public class OrderService {
     /** 实付金额下限：抵扣后至少支付 0.01 元，避免 0 元单。 */
     private static final BigDecimal MIN_PAY_AMOUNT = new BigDecimal("0.01");
 
+    /** 我的订单分页大小上限，防止单次请求拉取过多订单。 */
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private static final int MIN_PAGE_SIZE = 1;
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     /** Outbox 负载中的时间统一用可读字符串，避免绑定方依赖 Jackson JavaTimeModule。 */
@@ -75,6 +94,11 @@ public class OrderService {
     private static final String AGGREGATE_TYPE_ORDER = "ORDER";
 
     private static final String EVENT_TYPE_ORDER_CREATED = "ORDER_CREATED";
+
+    private static final String EVENT_TYPE_ORDER_CANCELLED = "ORDER_CANCELLED";
+
+    /** 用户主动取消的 Outbox 事件原因；超时关单（TR-24）会传 {@code TIMEOUT}。 */
+    private static final String CANCEL_REASON_USER = "USER_CANCEL";
 
     private static final String OUTBOX_STATUS_NEW = "NEW";
 
@@ -197,6 +221,122 @@ public class OrderService {
         return OrderResponse.from(order, orderItems);
     }
 
+    /**
+     * 订单详情：仅本人可见。
+     *
+     * <p>先按订单号查主表，再比对 {@code user_id}；不存在与非本人统一返回
+     * {@code NOT_FOUND("订单不存在")}，且在归属校验通过前不查明细，避免泄露他人订单的商品信息。
+     *
+     * @param userId  当前登录用户
+     * @param orderNo 业务订单号
+     * @return 订单详情（含明细快照）
+     * @throws BizException {@code NOT_FOUND} 订单不存在或不属于当前用户
+     */
+    public OrderResponse detail(Long userId, String orderNo) {
+        Order order = requireOwnOrder(userId, orderNo);
+        return OrderResponse.from(order, loadOrderItems(order.getId()));
+    }
+
+    /**
+     * 我的订单：仅本人，{@code status} 可选，按 {@code id} 倒序（新单在前）。
+     *
+     * <p>{@code size} 收敛到 {@code [1, 100]}，避免负数分页或一次拉取过多数据。
+     *
+     * @param userId 当前登录用户
+     * @param status 订单状态过滤，为 {@code null} 时返回全部状态
+     * @param page   页码，从 1 开始
+     * @param size   每页条数
+     * @return 订单摘要分页
+     */
+    public PageResult<OrderBrief> pageMine(Long userId, String status, int page, int size) {
+        int boundedSize = Math.min(Math.max(size, MIN_PAGE_SIZE), MAX_PAGE_SIZE);
+        Page<Order> pager = new Page<>(page, boundedSize);
+        orderMapper.selectPage(pager, new LambdaQueryWrapper<Order>()
+                .eq(Order::getUserId, userId)
+                .eq(status != null, Order::getStatus, status)
+                .orderByDesc(Order::getId));
+        return PageResult.of(pager, OrderBrief::from);
+    }
+
+    /**
+     * 用户取消订单：状态机 + 回补库存 + 释放券 + 移除超时 ZSet + 写 Outbox。
+     *
+     * <p>并发控制见类注释：条件更新抢占成功才执行副作用；影响 0 行时重查，若已被并发取消则
+     * 静默返回，保证重复取消幂等（TC-ORDER-07），不会重复回补库存。
+     *
+     * <p>已处于 {@code CANCELLED} 的订单直接静默返回：顺序重复调用同样命中 TC-ORDER-07 的
+     * 幂等要求；{@code PAID}/{@code COMPLETED} 等非法状态返回
+     * {@code CONFLICT("订单状态已变更")}（TC-ORDER-10）。
+     *
+     * @param userId  当前登录用户
+     * @param orderNo 业务订单号
+     * @throws BizException {@code NOT_FOUND} 订单不存在或不属于当前用户；
+     *                      {@code CONFLICT} 状态不是 {@code CREATED}
+     */
+    @Transactional
+    public void cancel(Long userId, String orderNo) {
+        Order order = requireOwnOrder(userId, orderNo);
+        if (OrderStatus.CANCELLED.equals(order.getStatus())) {
+            // 已取消：幂等返回，绝不能再次回补库存/释放券
+            return;
+        }
+        if (!OrderStatus.CREATED.equals(order.getStatus())) {
+            throw new BizException(ErrorCode.CONFLICT, "订单状态已变更");
+        }
+
+        // 条件更新是取消权的唯一裁决点：并发取消/超时关单只有一方能把 CREATED 改成 CANCELLED
+        int updated = orderMapper.update(null, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId())
+                .eq(Order::getStatus, OrderStatus.CREATED)
+                .set(Order::getStatus, OrderStatus.CANCELLED)
+                .set(Order::getCancelledAt, LocalDateTime.now(ZONE)));
+        if (updated == 0) {
+            Order latest = orderMapper.selectById(order.getId());
+            if (latest != null && OrderStatus.CANCELLED.equals(latest.getStatus())) {
+                return;
+            }
+            throw new BizException(ErrorCode.CONFLICT, "订单状态已变更");
+        }
+
+        finishCancel(order, CANCEL_REASON_USER);
+    }
+
+    /**
+     * 取消成功后的公共副作用，供用户取消（TR-23）与超时关单 {@code cancelInternal}
+     * （TR-24）复用。
+     *
+     * <p><b>调用前提</b>：调用方已通过条件更新把订单置为 {@code CANCELLED}，本方法不再校验状态，
+     * 只负责回补库存、释放券、移除 ZSet 与写 {@code ORDER_CANCELLED} 事件，避免重复执行。
+     */
+    private void finishCancel(Order order, String reason) {
+        // 逐条回补：productMapper.restoreStock 不校验在售状态，商品下架后也应归还库存
+        for (OrderItem item : loadOrderItems(order.getId())) {
+            productMapper.restoreStock(item.getProductId(), item.getQuantity());
+        }
+        if (order.getCouponId() != null) {
+            couponService.release(order.getCouponId(), order.getId());
+        }
+        stringRedisTemplate.opsForZSet().remove(ORDER_EXPIRE_KEY, order.getOrderNo());
+        outboxEventMapper.insert(buildOrderCancelledEvent(order, reason));
+    }
+
+    /** 按订单号查主表并校验归属；不存在或非本人统一 {@code NOT_FOUND("订单不存在")}。 */
+    private Order requireOwnOrder(Long userId, String orderNo) {
+        Order order = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
+                .eq(Order::getOrderNo, orderNo));
+        if (order == null || userId == null || !userId.equals(order.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        return order;
+    }
+
+    /** 查订单明细；MyBatis-Plus 正常返回空集合，这里兜底 null 避免 NPE。 */
+    private List<OrderItem> loadOrderItems(Long orderId) {
+        List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .eq(OrderItem::getOrderId, orderId));
+        return items == null ? List.of() : items;
+    }
+
     /** 参数形状校验：放在查库之前，空 items 不产生任何 DB 交互。 */
     private void validateRequest(CreateOrderRequest req) {
         if (req == null) {
@@ -279,17 +419,40 @@ public class OrderService {
         event.setAggregateType(AGGREGATE_TYPE_ORDER);
         event.setAggregateId(order.getOrderNo());
         event.setEventType(EVENT_TYPE_ORDER_CREATED);
-        event.setPayload(toJson(payload));
+        event.setPayload(toJson(payload, EVENT_TYPE_ORDER_CREATED));
         event.setStatus(OUTBOX_STATUS_NEW);
         event.setRetryCount(0);
         return event;
     }
 
-    private String toJson(Map<String, Object> payload) {
+    /**
+     * 构造 {@code ORDER_CANCELLED} 发件箱事件。
+     *
+     * <p>负载只带下游关单/退款需要的键：订单号、取消原因（{@code USER_CANCEL} 或超时关单的
+     * {@code TIMEOUT}）、操作用户。用户主动取消时 {@code userId} 为下单人；超时关单没有操作者，
+     * 由 TR-24 传入可空值。序列化失败同样属于不可恢复的编程错误。
+     */
+    private OutboxEvent buildOrderCancelledEvent(Order order, String reason) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderNo", order.getOrderNo());
+        payload.put("reason", reason);
+        payload.put("userId", order.getUserId());
+
+        OutboxEvent event = new OutboxEvent();
+        event.setAggregateType(AGGREGATE_TYPE_ORDER);
+        event.setAggregateId(order.getOrderNo());
+        event.setEventType(EVENT_TYPE_ORDER_CANCELLED);
+        event.setPayload(toJson(payload, EVENT_TYPE_ORDER_CANCELLED));
+        event.setStatus(OUTBOX_STATUS_NEW);
+        event.setRetryCount(0);
+        return event;
+    }
+
+    private String toJson(Map<String, Object> payload, String eventType) {
         try {
             return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException exception) {
-            throw new IllegalStateException("ORDER_CREATED 事件序列化失败", exception);
+            throw new IllegalStateException(eventType + " 事件序列化失败", exception);
         }
     }
 }

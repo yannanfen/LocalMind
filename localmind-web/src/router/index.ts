@@ -1,13 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 
 import { useAuthStore } from '@/stores/auth'
+import type { UserRole } from '@/types/api'
 
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     requiresAuth?: boolean
     hideHeader?: boolean
+    /** 允许访问该路由的角色；未设置表示登录即可访问。 */
+    requiresRole?: UserRole
   }
 }
 
@@ -66,10 +70,47 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '订单详情', requiresAuth: true }
   },
   {
+    path: '/ai',
+    name: 'ai-chat',
+    component: () => import('@/views/ChatView.vue'),
+    meta: { title: 'AI 助手', requiresAuth: true }
+  },
+  {
     path: '/merchant',
-    name: 'merchant',
-    component: () => import('@/views/PlaceholderView.vue'),
-    meta: { title: '商家中心', requiresAuth: true }
+    component: () => import('@/views/merchant/MerchantLayout.vue'),
+    meta: { requiresAuth: true, requiresRole: 'MERCHANT' },
+    children: [
+      {
+        path: '',
+        name: 'merchant-dashboard',
+        component: () => import('@/views/merchant/MerchantDashboardView.vue'),
+        meta: { title: '商家工作台' }
+      },
+      {
+        path: 'products',
+        name: 'merchant-products',
+        component: () => import('@/views/merchant/MerchantProductsView.vue'),
+        meta: { title: '商品管理' }
+      },
+      {
+        path: 'marketing',
+        name: 'merchant-marketing',
+        component: () => import('@/views/merchant/MerchantMarketingView.vue'),
+        meta: { title: '营销中心' }
+      },
+      {
+        path: 'kb',
+        name: 'merchant-kb',
+        component: () => import('@/views/merchant/MerchantKbView.vue'),
+        meta: { title: '知识库' }
+      }
+    ]
+  },
+  {
+    path: '/admin',
+    name: 'admin-dashboard',
+    component: () => import('@/views/admin/AdminDashboardView.vue'),
+    meta: { title: '运营后台', requiresAuth: true, requiresRole: 'ADMIN' }
   },
   {
     path: '/:pathMatch(.*)*',
@@ -85,13 +126,34 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 })
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (to.meta.requiresAuth && !auth.isAuthenticated) {
+  if (!to.meta.requiresAuth) {
+    return true
+  }
+  if (!auth.isAuthenticated) {
     return {
       name: 'login',
       query: { redirect: to.fullPath }
     }
+  }
+
+  const requiredRole = to.meta.requiresRole
+  if (!requiredRole) {
+    return true
+  }
+
+  // 用户资料只缓存在 localStorage，缺失时先补拉一次，避免把已登录用户误判为无权限。
+  if (!auth.user) {
+    try {
+      await auth.fetchMe(true)
+    } catch {
+      return { name: 'login', query: { redirect: to.fullPath } }
+    }
+  }
+  if (auth.user?.role !== requiredRole) {
+    ElMessage.warning('当前账号无权访问该页面')
+    return { name: 'shops' }
   }
   return true
 })

@@ -189,3 +189,168 @@ export interface SeckillGrabResult {
   activityId: EntityId
   status: string
 }
+
+/* ------------------------------------------------------------------ */
+/* AI 对话（com.localmind.ai.chat / com.localmind.ai.rag）              */
+/*                                                                     */
+/* 后端 Long 目前仍按 JSON number 序列化，前端的 JSON 解析层           */
+/* （src/api/ai.ts）统一归一化为字符串，页面层只按 EntityId 使用。      */
+/* ------------------------------------------------------------------ */
+
+/** `Citation`：一条引用对应一个文档，而非一个 chunk。 */
+export interface Citation {
+  /** 代表 chunk，取该文档在检索结果中分数最高的那条。 */
+  chunkId: EntityId
+  /** 文档 ID，引用按它去重。 */
+  docId: EntityId
+  /** 文档标题；后端缺失时回退为 `文档 {docId}`。 */
+  title: string
+  /** 原文摘录，已由后端折叠空白并截断到 120 字符。 */
+  snippet: string
+  /** 召回来源；后端可能不返回。 */
+  source: string | null
+}
+
+/** SSE 事件类型；`action` 为前端预留的写操作事件类型。 */
+export type ChatEventType = 'delta' | 'refusal' | 'done' | 'error' | 'action'
+
+/** `ChatEvent`：流式对话事件，`data:` 行为该对象的 JSON。 */
+export interface ChatEvent {
+  type: ChatEventType
+  /** delta 为增量 token；refusal / error 为提示文案；无内容时为空字符串。 */
+  content: string
+  /** 会话 ID；delta 阶段也会携带。 */
+  conversationId: EntityId | null
+  /** assistant 消息 ID；done / refusal 时非空。 */
+  messageId: EntityId | null
+  /** 引用列表；done / refusal 时可能非空。 */
+  citations: Citation[]
+  /** 拒答原因：NO_EVIDENCE / LOW_CONFIDENCE（仅 refusal 事件）。 */
+  reason: string | null
+  /** 待确认写操作 ID；后端 createBooking 工具返回文本中形如 `ID=pa_xxx`。 */
+  actionId: EntityId | null
+}
+
+/** `ChatConversationResponse`：会话列表项。 */
+export interface ChatConversation {
+  id: EntityId
+  title: string
+  shopId: EntityId | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** `ChatMessageResponse`：历史消息，`role` 只有 user / assistant。 */
+export interface ChatMessage {
+  id: EntityId
+  conversationId: EntityId
+  role: 'user' | 'assistant'
+  content: string
+  tokens: number | null
+  latencyMs: number | null
+  citations: Citation[]
+  /** 1 赞、-1 踩、null 未评价。 */
+  feedback: number | null
+  createdAt: string
+}
+
+/* -------------------------------------------------------------------------- */
+/*                          商家端 / 运营端（WE-11 ~ WE-15）                    */
+/* -------------------------------------------------------------------------- */
+
+/** `MerchantResponse`：商家入驻资料。status：0 待审核，1 已通过，2 已驳回。 */
+export interface MerchantProfile {
+  id: EntityId
+  userId: EntityId
+  name: string
+  licenseNo: string
+  status: number
+  rejectReason: string | null
+  createdAt: string
+}
+
+/** 券类型：满减 / 折扣。 */
+export type CouponType = 'FULL_REDUCTION' | 'DISCOUNT'
+
+/**
+ * `CouponTemplateResponse`：商家券模板。status：0 停用，1 启用。
+ *
+ * <p>满减券只有 `discountAmount`，折扣券只有 `discountRate`，另一个字段为 null。
+ */
+export interface CouponTemplate {
+  id: EntityId
+  shopId: EntityId
+  name: string
+  type: CouponType
+  thresholdAmount: number | null
+  discountAmount: number | null
+  discountRate: number | null
+  total: number
+  remaining: number
+  validFrom: string
+  validTo: string
+  status: number
+  createdAt: string
+}
+
+/** `CouponTemplateRequest`：创建券模板。互斥字段未使用的一侧传 null。 */
+export interface CouponTemplatePayload {
+  shopId: EntityId
+  name: string
+  type: CouponType
+  thresholdAmount: number | null
+  discountAmount: number | null
+  discountRate: number | null
+  total: number
+  validFrom: string
+  validTo: string
+}
+
+/** `SeckillActivityRequest`：商家创建秒杀活动。 */
+export interface SeckillActivityPayload {
+  productId: EntityId
+  seckillPrice: number
+  stock: number
+  startAt: string
+  endAt: string
+}
+
+/** 知识库文档处理状态。 */
+export type KbDocumentStatus = 'PENDING' | 'PARSING' | 'INDEXING' | 'READY' | 'FAILED'
+
+/** `DocumentResponse`：知识库文档。 */
+export interface KbDocument {
+  id: EntityId
+  shopId: EntityId | null
+  docType: string
+  title: string
+  filePath: string
+  status: KbDocumentStatus
+  errorMsg: string | null
+  chunkCount: number | null
+  size: number | null
+  contentType: string | null
+  ownerId: EntityId | null
+}
+
+/** 知识库文档列表查询。 */
+export interface KbDocumentQuery {
+  page?: number
+  size?: number
+  status?: KbDocumentStatus
+}
+
+/** `ProductRequest`：商家新增/编辑商品。 */
+export interface MerchantProductPayload {
+  name: string
+  description: string | null
+  price: number
+  stock: number
+}
+
+/** 运营端商家审核列表查询。 */
+export interface AdminMerchantQuery {
+  status?: number
+  page?: number
+  size?: number
+}

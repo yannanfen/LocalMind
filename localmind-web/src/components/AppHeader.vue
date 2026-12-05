@@ -16,8 +16,18 @@ const activeMenu = computed(() => {
   if (route.path.startsWith('/shops')) {
     return '/shops'
   }
+  if (route.path.startsWith('/merchant')) {
+    return '/merchant'
+  }
+  if (route.path.startsWith('/admin')) {
+    return '/admin'
+  }
   return route.path
 })
+
+/** 商家中心只对商家角色展示，运营后台只对运营角色展示。 */
+const isMerchant = computed(() => auth.role === 'MERCHANT')
+const isAdmin = computed(() => auth.role === 'ADMIN')
 
 const avatarText = computed(() => auth.displayName.slice(0, 2))
 
@@ -46,6 +56,12 @@ function handleCommand(command: string | number | object): void {
   }
   if (command === 'cart') {
     void router.push({ name: 'cart' })
+  }
+  if (command === 'merchant') {
+    void router.push({ name: 'merchant-dashboard' })
+  }
+  if (command === 'admin') {
+    void router.push({ name: 'admin-dashboard' })
   }
 }
 </script>
@@ -76,7 +92,9 @@ function handleCommand(command: string | number | object): void {
           />
         </el-menu-item>
         <el-menu-item index="/orders">订单</el-menu-item>
-        <el-menu-item index="/merchant">商家中心</el-menu-item>
+        <el-menu-item index="/ai">AI 助手</el-menu-item>
+        <el-menu-item v-if="isMerchant" index="/merchant">商家中心</el-menu-item>
+        <el-menu-item v-if="isAdmin" index="/admin">运营后台</el-menu-item>
       </el-menu>
 
       <div class="app-header__user">
@@ -91,6 +109,8 @@ function handleCommand(command: string | number | object): void {
               <el-dropdown-item disabled>{{ roleLabel }}</el-dropdown-item>
               <el-dropdown-item command="cart">购物车</el-dropdown-item>
               <el-dropdown-item command="orders">我的订单</el-dropdown-item>
+              <el-dropdown-item v-if="isMerchant" command="merchant">商家中心</el-dropdown-item>
+              <el-dropdown-item v-if="isAdmin" command="admin">运营后台</el-dropdown-item>
               <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>

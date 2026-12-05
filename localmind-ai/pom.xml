@@ -42,6 +42,12 @@
             <artifactId>spring-boot-starter-webflux</artifactId>
         </dependency>
 
+        <!-- 语音 WebSocket /ws/voice（AI-32）；Servlet 容器由 bootstrap 的 starter-web 提供 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+
         <!-- 向量检索的 ES 通道；版本由 Spring Boot BOM 的 spring-data-bom 管理 -->
         <dependency>
             <groupId>org.springframework.data</groupId>

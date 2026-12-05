@@ -94,6 +94,16 @@ localmind:
       timeout: 800ms
     web-search:
       enabled: false
+    voice:
+      enabled: false
+      # 单次语音识别（ASR）等待上限，超时按识别失败返回
+      timeout: 10s
+    # 语音合成默认关闭：关闭时前端只展示文字回答
+    tts:
+      enabled: ${AI_TTS_ENABLED:false}
+      voice: ${AI_TTS_VOICE:alloy}
+      model: ${AI_TTS_MODEL:tts-1}
+      timeout: 15s
     kb:
       storage-dir: ${KB_STORAGE_DIR:data/kb}
 

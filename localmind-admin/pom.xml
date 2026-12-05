@@ -26,5 +26,16 @@
             <artifactId>localmind-trade</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- AD-02 用量看板：只读 AiFacade 的聚合结果，不直接访问 ai_* 表。 -->
+        <dependency>
+            <groupId>com.localmind</groupId>
+            <artifactId>localmind-ai</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
     </dependencies>
 </project>

@@ -20,6 +20,7 @@ import com.localmind.ai.chat.entity.AiConversation;
 import com.localmind.ai.chat.entity.AiMessage;
 import com.localmind.ai.config.AiProperties;
 import com.localmind.ai.kb.retrieval.ScoredChunk;
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.ai.rag.AnswerGuard;
 import com.localmind.ai.rag.Citation;
 import com.localmind.ai.rag.RetrievalResult;
@@ -84,7 +85,8 @@ class ChatServiceTest {
         AiProperties properties = new AiProperties();
         properties.getProvider().setModel("deepseek-chat");
         chatService = new ChatService(guardrail, persistenceService, retrieverService, answerGuard,
-                promptBuilder, memory, chatCompletionPort, toolRegistry, redisTemplate, properties);
+                promptBuilder, memory, chatCompletionPort, toolRegistry, redisTemplate, properties,
+                new AiMetrics(null));
 
         lenient().when(toolRegistry.toolsFor(any(ToolContext.class))).thenReturn(List.of());
         lenient().when(guardrail.validate(anyString())).thenAnswer(invocation -> invocation.getArgument(0));

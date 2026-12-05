@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import com.localmind.trade.coupon.dto.UserCouponResponse;
@@ -55,7 +56,8 @@ class UserToolsTest {
 
     @BeforeEach
     void setUp() {
-        tools = new UserTools(USER_ID, SHOP_ID, tradeFacade, auditService, pendingActionService, productMapper);
+        tools = new UserTools(USER_ID, SHOP_ID, tradeFacade, auditService, pendingActionService,
+                productMapper, new AiMetrics(null));
     }
 
     @Test
@@ -117,7 +119,7 @@ class UserToolsTest {
     @Test
     void recommendProductsWithoutShopReturnsHint() {
         UserTools stateless = new UserTools(USER_ID, null, tradeFacade, auditService,
-                pendingActionService, productMapper);
+                pendingActionService, productMapper, new AiMetrics(null));
 
         String text = stateless.recommendProducts(null, null, null);
 

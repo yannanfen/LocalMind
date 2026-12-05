@@ -2,6 +2,7 @@ package com.localmind.ai.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.trade.facade.TradeFacade;
 import com.localmind.trade.product.mapper.ProductMapper;
 import java.util.List;
@@ -30,7 +31,8 @@ class ToolRegistryTest {
 
     @BeforeEach
     void setUp() {
-        registry = new ToolRegistry(tradeFacade, auditService, pendingActionService, productMapper);
+        registry = new ToolRegistry(tradeFacade, auditService, pendingActionService, productMapper,
+                new AiMetrics(null));
     }
 
     @Test

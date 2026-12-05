@@ -65,6 +65,16 @@ public class AiProperties {
     @NotNull
     private WebSearch webSearch = new WebSearch();
 
+    /** 语音能力（ASR/TTS）；默认关闭，关闭时 /ws/voice 只返回未启用错误。 */
+    @Valid
+    @NotNull
+    private Voice voice = new Voice();
+
+    /** 语音合成（TTS）；默认关闭，关闭时只返回文字回答。 */
+    @Valid
+    @NotNull
+    private Tts tts = new Tts();
+
     @Getter
     @Setter
     public static class Provider {
@@ -152,5 +162,37 @@ public class AiProperties {
 
         /** 联网检索服务地址，关闭时忽略。 */
         private String endpoint = "";
+    }
+
+    @Getter
+    @Setter
+    public static class Voice {
+
+        /** 是否启用语音 WebSocket；关闭时所有消息统一回“语音功能未启用”。 */
+        private boolean enabled = false;
+
+        /** 单次语音识别（ASR）等待上限，超时按识别失败处理。 */
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(10);
+    }
+
+    @Getter
+    @Setter
+    public static class Tts {
+
+        /** 是否启用语音合成；关闭时前端只展示文字回答。 */
+        private boolean enabled = false;
+
+        /** 音色标识，随厂商不同而不同，默认取通用值。 */
+        @NotBlank
+        private String voice = "alloy";
+
+        /** 合成模型名。 */
+        @NotBlank
+        private String model = "tts-1";
+
+        /** 单次合成超时，超时降级为纯文本回答。 */
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(15);
     }
 }

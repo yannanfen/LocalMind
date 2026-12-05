@@ -1,5 +1,6 @@
 package com.localmind.ai.agent;
 
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.trade.facade.TradeFacade;
 import com.localmind.trade.product.mapper.ProductMapper;
 import java.util.List;
@@ -18,13 +19,16 @@ public class ToolRegistry {
     private final ToolAuditService auditService;
     private final PendingActionService pendingActionService;
     private final ProductMapper productMapper;
+    private final AiMetrics aiMetrics;
 
     public ToolRegistry(TradeFacade tradeFacade, ToolAuditService auditService,
-                        PendingActionService pendingActionService, ProductMapper productMapper) {
+                        PendingActionService pendingActionService, ProductMapper productMapper,
+                        AiMetrics aiMetrics) {
         this.tradeFacade = tradeFacade;
         this.auditService = auditService;
         this.pendingActionService = pendingActionService;
         this.productMapper = productMapper;
+        this.aiMetrics = aiMetrics;
     }
 
     /**
@@ -42,6 +46,7 @@ public class ToolRegistry {
                 tradeFacade,
                 auditService,
                 pendingActionService,
-                productMapper));
+                productMapper,
+                aiMetrics));
     }
 }

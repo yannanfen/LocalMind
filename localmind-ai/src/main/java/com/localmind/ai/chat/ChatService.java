@@ -5,6 +5,7 @@ import com.localmind.ai.agent.ToolRegistry;
 import com.localmind.ai.chat.entity.AiConversation;
 import com.localmind.ai.chat.entity.AiMessage;
 import com.localmind.ai.config.AiProperties;
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.ai.rag.AnswerGuard;
 import com.localmind.ai.rag.Citation;
 import com.localmind.ai.rag.RetrievalResult;
@@ -15,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +65,7 @@ public class ChatService {
     private final ChatCompletionPort chatCompletionPort;
     private final ToolRegistry toolRegistry;
     private final StringRedisTemplate redisTemplate;
+    private final AiMetrics aiMetrics;
     private final String model;
 
     public ChatService(Guardrail guardrail,
@@ -74,7 +77,8 @@ public class ChatService {
                        ChatCompletionPort chatCompletionPort,
                        ToolRegistry toolRegistry,
                        StringRedisTemplate redisTemplate,
-                       AiProperties properties) {
+                       AiProperties properties,
+                       AiMetrics aiMetrics) {
         this.guardrail = guardrail;
         this.persistenceService = persistenceService;
         this.retrieverService = retrieverService;
@@ -84,6 +88,7 @@ public class ChatService {
         this.chatCompletionPort = chatCompletionPort;
         this.toolRegistry = toolRegistry;
         this.redisTemplate = redisTemplate;
+        this.aiMetrics = aiMetrics == null ? new AiMetrics(null) : aiMetrics;
         AiProperties.Provider provider = properties == null ? null : properties.getProvider();
         this.model = provider != null && StringUtils.hasText(provider.getModel())
                 ? provider.getModel().trim() : DEFAULT_MODEL;
@@ -119,6 +124,7 @@ public class ChatService {
     }
 
     private Flux<ChatEvent> startChat(Long userId, Long shopId, Long conversationId, String question) {
+        aiMetrics.recordChatRequest();
         AiConversation conversation;
         RetrievalResult retrieval;
         try {
@@ -185,10 +191,16 @@ public class ChatService {
         List<Citation> citations = retrieval.citations();
         List<Object> tools = resolveTools(conversation);
         long startedAt = System.nanoTime();
+        AtomicBoolean firstToken = new AtomicBoolean(false);
         AtomicReference<StringBuilder> buffer = new AtomicReference<>(new StringBuilder());
 
         return chatCompletionPort.stream(systemPrompt, userPrompt, tools)
                 .filter(text -> text != null && !text.isEmpty())
+                .doOnNext(text -> {
+                    if (firstToken.compareAndSet(false, true)) {
+                        aiMetrics.recordFirstToken(System.nanoTime() - startedAt);
+                    }
+                })
                 .map(text -> {
                     buffer.get().append(text);
                     return ChatEvent.delta(text, conversationId);
@@ -221,6 +233,7 @@ public class ChatService {
                                      List<Citation> citations, long startedAt) {
         Long conversationId = conversation.getId();
         int latencyMs = elapsedMillis(startedAt);
+        aiMetrics.recordTokens((long) estimateTokens(question) + estimateTokens(answer));
         try {
             AiMessage assistantMessage = persistenceService.saveAssistantMessage(
                     conversationId, answer, citations, latencyMs);

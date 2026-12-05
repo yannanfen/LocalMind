@@ -1,6 +1,7 @@
 package com.localmind.ai.agent;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import com.localmind.trade.coupon.dto.UserCouponResponse;
@@ -60,14 +61,17 @@ public class UserTools {
     private final ToolAuditService auditService;
     private final PendingActionService pendingActionService;
     private final ProductMapper productMapper;
+    private final AiMetrics aiMetrics;
 
     public UserTools(Long userId, Long shopId, TradeFacade tradeFacade, ToolAuditService auditService,
-                     PendingActionService pendingActionService, ProductMapper productMapper) {
+                     PendingActionService pendingActionService, ProductMapper productMapper,
+                     AiMetrics aiMetrics) {
         this.context = new ToolContext(userId, shopId);
         this.tradeFacade = tradeFacade;
         this.auditService = auditService;
         this.pendingActionService = pendingActionService;
         this.productMapper = productMapper;
+        this.aiMetrics = aiMetrics == null ? new AiMetrics(null) : aiMetrics;
     }
 
     /**
@@ -308,11 +312,13 @@ public class UserTools {
 
     private String ok(String toolName, Map<String, Object> arguments, String text, long startedAt) {
         auditService.record(context, toolName, arguments, text, true, elapsedMs(startedAt));
+        aiMetrics.recordToolCall(true);
         return text;
     }
 
     private String fail(String toolName, Map<String, Object> arguments, String text, long startedAt) {
         auditService.record(context, toolName, arguments, text, false, elapsedMs(startedAt));
+        aiMetrics.recordToolCall(false);
         return text;
     }
 

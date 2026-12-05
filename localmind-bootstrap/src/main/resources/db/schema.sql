@@ -300,3 +300,17 @@ CREATE TABLE IF NOT EXISTS `shop_booking` (
     KEY `idx_user` (`user_id`),
     KEY `idx_shop` (`shop_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 预约单';
+
+-- 运营后台审计（AD-05）：管理端写操作留痕，只追加、不提供更新/删除
+CREATE TABLE IF NOT EXISTS `audit_log` (
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `actor_id`    BIGINT UNSIGNED DEFAULT NULL COMMENT '操作人用户 ID，系统任务可为空',
+    `action`      VARCHAR(64)     NOT NULL COMMENT '动作标识，如 MERCHANT_APPROVE',
+    `target_type` VARCHAR(32)     NOT NULL COMMENT '目标类型，如 MERCHANT',
+    `target_id`   BIGINT UNSIGNED DEFAULT NULL COMMENT '目标主键',
+    `before_json` TEXT            NULL COMMENT '变更前快照 JSON',
+    `after_json`  TEXT            NULL COMMENT '变更后快照 JSON',
+    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_actor_created` (`actor_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '运营后台审计日志';

@@ -1,0 +1,339 @@
+# LocalMind 使用文档
+
+> 面向本机运行与验收。**每一段命令都标注了「执行位置」**，照着复制即可。
+> 仓库根目录统一记为 `S:\dsh_workplace\jianli\localmind`（下文简称「仓库根」）。
+
+---
+
+## 0. 终端约定（先看这段）
+
+| 约定 | 说明 |
+|---|---|
+| 终端 | Windows PowerShell 5.1（系统自带），**不需要管理员权限** |
+| 不支持 `&&` | PS 5.1 用 `;` 分隔命令，或一行一条 |
+| `.ps1` 默认被拦截 | 必须用 `powershell -NoProfile -ExecutionPolicy Bypass -File 脚本.ps1` 启动 |
+| 不要用 `npm.ps1` | 用 `S:\Nodejs\npm.cmd`（或已加入 PATH 的 `npm`） |
+| 中文乱码 | 命令里尽量不写中文字面量；读文件用 `Get-Content -Encoding utf8` |
+
+---
+
+## 1. 环境要求
+
+| 组件 | 版本/位置 | 是否必需 |
+|---|---|---|
+| JDK | 21（本机 `S:\Minecraft\jdk-21.0.7`） | 必需 |
+| Maven | 3.9+（本机 `S:\maven\apache-maven-3.9.16`） | 必需 |
+| Node.js | 20+（本机 `S:\Nodejs`） | 前端必需 |
+| MySQL | 8.0（复用本机安装，数据目录隔离） | 必需 |
+| Redis | 5.0+（`.devstack\redis`） | 缓存/秒杀/限流必需 |
+| Kafka | 3.8（`.devstack\kafka_2.13-3.8.0`） | 秒杀落单必需；普通下单不依赖 |
+
+端口占用：后端 **18080**、前端 **5173**、MySQL **3307**、Redis **6379**、Kafka **9092**。
+
+---
+
+## 2. 首次启动（按顺序执行）
+
+### 2.1 启动 MySQL（3307）
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-up.ps1
+```
+
+脚本会：复用本机 `C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe` → 在 `.devstack\mysql\data` 初始化/启动 3307 → 建 `localmind` 库与账号。看到 `[run ]`/`[skip]` 与 `tables_now=4` 即成功。
+
+- 数据目录：`S:\dsh_workplace\jianli\localmind\.devstack\mysql\data`
+- 失败日志：`.devstack\logs\mysql.err`
+- 停止：见 §6
+
+### 2.2 启动 Redis（6379）
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+Start-Process -FilePath ".\.devstack\redis\redis-server.exe" -ArgumentList "`"$PWD\.devstack\redis\redis.conf`""
+.\.devstack\redis\redis-cli.exe -p 6379 ping
+```
+
+期望输出 `PONG`。Redis 配置在 `.devstack\redis\redis.conf`（bind 127.0.0.1、save 关闭、数据目录 `.devstack\redis\data`）。
+
+### 2.3 启动 Kafka（9092，可选）
+
+**【执行位置】仓库根，PowerShell**（首次需格式化，已格式化可跳过前两步）
+
+```powershell
+cd .devstack\kafka_2.13-3.8.0
+java -cp "libs/*" kafka.tools.StorageTool random-uuid
+java -cp "libs/*" kafka.tools.StorageTool format -t <上一步uuid> -c config\kraft\server.properties
+java -Xmx512M -Dlog4j.configuration=file:config\log4j.properties -cp "libs/*" kafka.Kafka config\kraft\server.properties
+```
+
+- `log.dirs` 已指向 `.devstack/kafka/data`
+- 不启动 Kafka 时：普通下单、券、店铺、AI 功能都正常；**秒杀抢购会报「抢购排队失败」**
+- 不要用 `kafka-storage.bat`（本机报 `The input line is too long`）
+
+### 2.4 启动后端（18080）
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+mvn -B -ntp -DskipTests package
+java -jar .\localmind-bootstrap\target\localmind-bootstrap-0.1.0-SNAPSHOT.jar --server.port=18080
+```
+
+启动时会自动执行 `db/schema.sql` 建表，并写入种子数据（`localmind.seed.enabled=true`）。
+
+验证：
+
+**【执行位置】任意目录，PowerShell**
+
+```powershell
+curl.exe http://127.0.0.1:18080/actuator/health
+curl.exe http://127.0.0.1:18080/api/v1/shops
+```
+
+期望：`{"status":"UP"}` 与 `"code":0` 的店铺列表。
+
+### 2.5 启动前端（5173）
+
+**【执行位置】`S:\dsh_workplace\jianli\localmind\localmind-web`**
+
+```powershell
+npm install
+npm run dev
+```
+
+浏览器打开 <http://localhost:5173>，`/api` 已代理到 18080。
+
+> 注意：这里必须用 `npm.cmd`；直接跑 `npm.ps1` 会被执行策略拦截。
+
+---
+
+## 3. 种子账号
+
+| 角色 | 手机号 | 密码 |
+|---|---|---|
+| 管理员 | 13800000000 | `Admin@123` |
+| 商家 | 13900000001 | `Merchant@123` |
+| 普通用户 | 13700000001 | `User@12345` |
+
+前端登录页直接输入即可；管理员/商家登录后右上角出现对应入口。
+
+---
+
+## 4. 常用操作
+
+### 4.1 Swagger 调试
+
+**【执行位置】任意目录（浏览器打开）**
+
+```text
+http://localhost:18080/swagger-ui.html
+```
+
+### 4.2 登录拿 Token
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+$body = '{"phone":"13700000001","password":"User@12345"}'
+Set-Content .\login.json $body -Encoding ascii
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/auth/login `
+  -H "Content-Type: application/json" --data-binary "@.\login.json"
+```
+
+返回 `data.accessToken`，后续请求加 `Authorization: Bearer <token>`。
+
+### 4.3 下单
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+$order = '{"shopId":1,"items":[{"productId":1,"quantity":1}]}'
+Set-Content .\order.json $order -Encoding ascii
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/orders `
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" `
+  --data-binary "@.\order.json"
+```
+
+### 4.4 AI 对话（SSE 流式）
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+$chat = '{"conversationId":null,"shopId":1,"question":"有什么招牌菜"}' 
+Set-Content .\chat.json $chat -Encoding ascii
+curl.exe -N -X POST http://127.0.0.1:18080/api/v1/ai/chat `
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" `
+  --data-binary "@.\chat.json"
+```
+
+- 没有配置 `DEEPSEEK_API_KEY` 时返回 `event:refusal`（无知识库证据），属预期
+- 知识库上传：商家登录后 `POST /api/v1/merchant/kb/documents`（multipart）
+
+### 4.5 秒杀
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+curl.exe -s "http://127.0.0.1:18080/api/v1/seckill/activities?shopId=1"
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/seckill/activities/1/orders `
+  -H "Authorization: Bearer $TOKEN"
+```
+
+返回 `QUEUED` 后由 Kafka 异步落单，订单出现在 `/api/v1/orders`。
+
+---
+
+## 5. 测试与质量门禁
+
+### 5.1 后端全量
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+mvn -B -ntp test
+```
+
+### 5.2 单模块
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+mvn -B -ntp -pl localmind-trade -am test
+mvn -B -ntp -pl localmind-ai -am test
+```
+
+> `-Dtest=` 等参数在 PS 5.1 要整体加引号，否则报 `Unknown lifecycle phase`。
+
+### 5.3 前端
+
+**【执行位置】`...\localmind-web`**
+
+```powershell
+npm test
+npm run build
+```
+
+### 5.4 集成测试（真实 MySQL/Redis）
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+mvn -B -ntp -pl localmind-trade -am test -Dtest="*IntegrationTest"
+```
+
+缺 MySQL/Redis 时测试自动 `Assumptions` 跳过，不会红。
+
+---
+
+## 6. 停止服务
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+# 后端：Ctrl+C，或按端口杀
+Get-NetTCPConnection -LocalPort 18080 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+
+# MySQL（脚本优雅关闭）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev-down.ps1
+
+# Redis
+.\.devstack\redis\redis-cli.exe -p 6379 shutdown
+
+# Kafka
+Get-NetTCPConnection -LocalPort 9092 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+```
+
+> **打包前必须停后端**：Windows 下运行中的进程会锁住 jar，导致 `mvn package` 报 `PluginExecutionException`。
+
+---
+
+## 7. 压测
+
+**【执行位置】仓库根，PowerShell**（需先启动后端、Redis、Kafka）
+
+```powershell
+.\.devstack\apache-jmeter-5.6.3\bin\jmeter.bat -n `
+  -t .\benchmark\localmind-bench.jmx `
+  -l .\.devstack\bench\result.jtl `
+  -JbaseUrl=http://127.0.0.1:18080
+```
+
+结果解读与基线数字见 `docs/benchmark/report.md`。JMX 的 token 注入已在脚本内处理（JSR223 前置处理器）。
+
+---
+
+## 8. 构建与发布
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+mvn -B -ntp -DskipTests clean package
+```
+
+产物：`localmind-bootstrap\target\localmind-bootstrap-0.1.0-SNAPSHOT.jar`。
+
+推送到 GitHub：
+
+**【执行位置】仓库根，PowerShell**
+
+```powershell
+git remote add origin https://github.com/yannanfen/localmind.git
+git push -u origin main
+```
+
+---
+
+## 9. 代码在哪里执行（模块 → 运行位置）
+
+| 代码/能力 | 位置 | 运行在哪 |
+|---|---|---|
+| 后端入口 | `localmind-bootstrap/.../LocalMindApplication.java` | 18080 的 JVM 进程 |
+| 建表/种子 | `localmind-bootstrap/src/main/resources/db/schema.sql`、`seed/DataInitializer.java` | 后端启动时执行 |
+| 交易域（券/订单/支付/秒杀） | `localmind-trade/` | 同后端进程 |
+| AI 域（RAG/对话/Agent/语音） | `localmind-ai/` | 同后端进程 |
+| 管理端接口 | `localmind-admin/` | 同后端进程 |
+| 秒杀 Lua | `localmind-trade/src/main/resources/lua/*.lua` | **Redis 内**由 `EVAL` 执行 |
+| 订单超时/券过期/预热/对账 | `*Job.java`（@Scheduled） | 后端进程内定时线程 |
+| Kafka 消费 | `SeckillOrderConsumer` 等 | 后端进程内 listener |
+| 前端页面 | `localmind-web/src/` | Vite 5173（生产为静态 dist） |
+| 本地依赖脚本 | `localmind/scripts/*.ps1` | 仓库根 PowerShell |
+| Docker 编排（Linux/CI） | `localmind/deploy/docker-compose.yml` | Docker 主机 |
+| 压测脚本 | `localmind/benchmark/*.jmx` | JMeter 进程 |
+
+---
+
+## 10. 常见问题
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `windows-acl workspace grant failed` | 沙箱在 workspace-write 下无法改 ACL | 用 danger-full-access 执行，或按 §0 直接跑 |
+| `.ps1` 无法加载，禁止运行脚本 | 执行策略 | `powershell -NoProfile -ExecutionPolicy Bypass -File ...` |
+| `Unknown lifecycle phase ".failIfNoSpecifiedTests=false"` | PS 5.1 拆参数 | 把整个 `-D...` 用引号包住 |
+| `mvn package` PluginExecutionException | 后端进程占用 jar | 先停 18080 再打包 |
+| 秒杀 500 / 排队失败 | Kafka 未启动 | 按 §2.3 启动，或先不压秒杀 |
+| AI 对话只有 refusal | 未配 key 或知识库为空 | 配 `DEEPSEEK_API_KEY` / 先上传文档 |
+| 端口 3307 起不来 | 上次未正常关闭 | 看 `.devstack\logs\mysql.err`，或删 `mysql\data` 重新初始化 |
+| 页面中文乱码 | 终端编码问题 | 用 `curl.exe` 落盘后按 UTF-8 读，不要用 `Invoke-RestMethod` 判断 |
+
+---
+
+## 11. 目录速查
+
+```text
+localmind/
+├─ localmind-bootstrap/     # 启动、配置、schema、种子、全局异常
+├─ localmind-common/        # ApiResponse、JWT、Trace、MyBatis 基类
+├─ localmind-trade/         # 账号/商家/店铺/商品/券/订单/支付/秒杀
+├─ localmind-ai/            # 知识库、检索、SSE 对话、Agent、语音、评测
+├─ localmind-admin/         # 管理后台接口
+├─ localmind-web/           # Vue 3 前端（C 端 + 商家 + 管理）
+├─ deploy/                  # docker-compose
+├─ scripts/                 # dev-up/dev-down/fetch-devstack/smoke
+├─ benchmark/               # JMeter 脚本与造数说明
+├─ docs/                    # 架构决策、压测报告、截图、本文档
+└─ .devstack/               # 本机便携依赖（不入库）
+```

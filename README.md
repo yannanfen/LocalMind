@@ -113,7 +113,8 @@ java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
-[docs/dev/local-stack.md](docs/dev/local-stack.md)。
+[docs/dev/local-stack.md](docs/dev/local-stack.md)；**每条命令在哪里执行**见
+[docs/USAGE.md](docs/USAGE.md)。
 
 ### 前端
 
@@ -206,6 +207,7 @@ localmind/
 
 ## 文档
 
+- [使用文档（命令 + 执行位置）](docs/USAGE.md)
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)
 - [本地依赖栈](docs/dev/local-stack.md)

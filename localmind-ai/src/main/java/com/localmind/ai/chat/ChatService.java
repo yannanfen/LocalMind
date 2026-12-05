@@ -1,5 +1,7 @@
 package com.localmind.ai.chat;
 
+import com.localmind.ai.agent.ToolContext;
+import com.localmind.ai.agent.ToolRegistry;
 import com.localmind.ai.chat.entity.AiConversation;
 import com.localmind.ai.chat.entity.AiMessage;
 import com.localmind.ai.config.AiProperties;
@@ -59,6 +61,7 @@ public class ChatService {
     private final PromptBuilder promptBuilder;
     private final ConversationMemory memory;
     private final ChatCompletionPort chatCompletionPort;
+    private final ToolRegistry toolRegistry;
     private final StringRedisTemplate redisTemplate;
     private final String model;
 
@@ -69,6 +72,7 @@ public class ChatService {
                        PromptBuilder promptBuilder,
                        ConversationMemory memory,
                        ChatCompletionPort chatCompletionPort,
+                       ToolRegistry toolRegistry,
                        StringRedisTemplate redisTemplate,
                        AiProperties properties) {
         this.guardrail = guardrail;
@@ -78,6 +82,7 @@ public class ChatService {
         this.promptBuilder = promptBuilder;
         this.memory = memory;
         this.chatCompletionPort = chatCompletionPort;
+        this.toolRegistry = toolRegistry;
         this.redisTemplate = redisTemplate;
         AiProperties.Provider provider = properties == null ? null : properties.getProvider();
         this.model = provider != null && StringUtils.hasText(provider.getModel())
@@ -178,10 +183,11 @@ public class ChatService {
         String systemPrompt = promptBuilder.systemPrompt();
         String userPrompt = buildUserPrompt(conversationId, question, retrieval);
         List<Citation> citations = retrieval.citations();
+        List<Object> tools = resolveTools(conversation);
         long startedAt = System.nanoTime();
         AtomicReference<StringBuilder> buffer = new AtomicReference<>(new StringBuilder());
 
-        return chatCompletionPort.stream(systemPrompt, userPrompt)
+        return chatCompletionPort.stream(systemPrompt, userPrompt, tools)
                 .filter(text -> text != null && !text.isEmpty())
                 .map(text -> {
                     buffer.get().append(text);
@@ -190,6 +196,22 @@ public class ChatService {
                 .concatWith(Flux.defer(() -> complete(conversation, question,
                         buffer.get().toString(), citations, startedAt)))
                 .onErrorResume(e -> Flux.just(errorEvent(conversationId, e)));
+    }
+
+    /**
+     * 按当前会话的用户/店铺装配工具。
+     *
+     * <p>单轮工具调用次数沿用 Spring AI 默认上限（≤5 次），整轮总超时 30 秒由
+     * {@link SpringAiChatCompletionAdapter} 控制；工具装配失败时降级为无工具对话，
+     * 不能因为 Agent 能力影响普通问答。
+     */
+    private List<Object> resolveTools(AiConversation conversation) {
+        try {
+            return toolRegistry.toolsFor(new ToolContext(conversation.getUserId(), conversation.getShopId()));
+        } catch (RuntimeException e) {
+            log.warn("AI 工具装配失败，降级为无工具对话, conversationId={}", conversation.getId(), e);
+            return List.of();
+        }
     }
 
     /**

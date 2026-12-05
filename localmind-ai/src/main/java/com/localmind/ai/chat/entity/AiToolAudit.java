@@ -27,4 +27,7 @@ public class AiToolAudit extends BaseEntity {
 
     /** 0 失败，1 成功。 */
     private Integer success;
+
+    /** 工具执行耗时（毫秒）。 */
+    private Integer costMs;
 }

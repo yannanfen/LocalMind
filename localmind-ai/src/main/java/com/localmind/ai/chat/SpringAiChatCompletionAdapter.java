@@ -4,6 +4,7 @@ import com.localmind.ai.config.AiProperties;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,6 +20,10 @@ import reactor.core.publisher.Flux;
  * <p>把下游可能抛出的技术异常统一收敛为 {@link BizException}，这样
  * {@link ChatService} 只需要读取业务错误码与中文文案，再以 {@code error}
  * 事件推给前端，不会把 WebClient / RestClient 的堆栈细节暴露给用户。
+ *
+ * <p>工具调用（AI-30）：仅当 {@code tools} 非空时才向 Spring AI 注册工具；
+ * 单轮工具调用次数沿用 Spring AI 默认上限（≤5 次），整轮仍受 {@link #DEFAULT_TIMEOUT}
+ * 的 30 秒总超时约束。
  */
 @Component
 public class SpringAiChatCompletionAdapter implements ChatCompletionPort {
@@ -46,11 +51,14 @@ public class SpringAiChatCompletionAdapter implements ChatCompletionPort {
     }
 
     @Override
-    public Flux<String> stream(String systemPrompt, String userPrompt) {
-        return chatClient.prompt()
+    public Flux<String> stream(String systemPrompt, String userPrompt, List<Object> tools) {
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
                 .system(systemPrompt == null ? "" : systemPrompt)
-                .user(userPrompt == null ? "" : userPrompt)
-                .stream()
+                .user(userPrompt == null ? "" : userPrompt);
+        if (tools != null && !tools.isEmpty()) {
+            request = request.tools(tools.toArray());
+        }
+        return request.stream()
                 .content()
                 .timeout(timeout)
                 .onErrorMap(this::mapException);

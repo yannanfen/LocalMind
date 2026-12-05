@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS `ai_tool_audit` (
     `arguments`       TEXT            NULL COMMENT '调用参数 JSON',
     `result_summary`  VARCHAR(500)    DEFAULT NULL COMMENT '结果摘要，避免存全量敏感数据',
     `success`         TINYINT         NOT NULL DEFAULT 0 COMMENT '0 失败 1 成功',
+    `cost_ms`         INT             NOT NULL DEFAULT 0 COMMENT '工具执行耗时，毫秒',
     `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
@@ -283,3 +284,19 @@ CREATE TABLE IF NOT EXISTS `ai_usage` (
     PRIMARY KEY (`id`),
     KEY `idx_user_time` (`user_id`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 用量';
+
+-- AI Agent 预约单（AI-29）：只有用户确认后才写入，AI 工具本身不直接落库
+CREATE TABLE IF NOT EXISTS `shop_booking` (
+    `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `shop_id`    BIGINT UNSIGNED NOT NULL,
+    `user_id`    BIGINT UNSIGNED NOT NULL,
+    `party_size` INT             NOT NULL COMMENT '就餐人数',
+    `arrive_at`  DATETIME        NOT NULL COMMENT '到店时间',
+    `remark`     VARCHAR(200)    DEFAULT NULL,
+    `status`     VARCHAR(20)     NOT NULL DEFAULT 'CREATED' COMMENT '当前仅 CREATED',
+    `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user` (`user_id`),
+    KEY `idx_shop` (`shop_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 预约单';

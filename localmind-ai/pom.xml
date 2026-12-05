@@ -22,6 +22,14 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- Agent 工具（AI-27~29）需要订单/优惠券/商品只读查询与预约落库；
+             trade 不依赖 ai，不存在循环依赖 -->
+        <dependency>
+            <groupId>com.localmind</groupId>
+            <artifactId>localmind-trade</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- OpenAI 兼容协议接入 DeepSeek / SiliconFlow；版本由根 pom 的 spring-ai-bom 1.1.8 管理 -->
         <dependency>
             <groupId>org.springframework.ai</groupId>

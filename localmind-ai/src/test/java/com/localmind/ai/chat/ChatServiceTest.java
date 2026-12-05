@@ -14,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.localmind.ai.agent.ToolContext;
+import com.localmind.ai.agent.ToolRegistry;
 import com.localmind.ai.chat.entity.AiConversation;
 import com.localmind.ai.chat.entity.AiMessage;
 import com.localmind.ai.config.AiProperties;
@@ -69,6 +71,8 @@ class ChatServiceTest {
     @Mock
     private ChatCompletionPort chatCompletionPort;
     @Mock
+    private ToolRegistry toolRegistry;
+    @Mock
     private StringRedisTemplate redisTemplate;
     @Mock
     private ValueOperations<String, String> valueOperations;
@@ -80,8 +84,9 @@ class ChatServiceTest {
         AiProperties properties = new AiProperties();
         properties.getProvider().setModel("deepseek-chat");
         chatService = new ChatService(guardrail, persistenceService, retrieverService, answerGuard,
-                promptBuilder, memory, chatCompletionPort, redisTemplate, properties);
+                promptBuilder, memory, chatCompletionPort, toolRegistry, redisTemplate, properties);
 
+        lenient().when(toolRegistry.toolsFor(any(ToolContext.class))).thenReturn(List.of());
         lenient().when(guardrail.validate(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(answerGuard.refusalMessage()).thenReturn(AnswerGuard.REFUSAL_MESSAGE);
         lenient().when(promptBuilder.systemPrompt()).thenReturn("SYS");
@@ -102,7 +107,7 @@ class ChatServiceTest {
         when(persistenceService.saveUserMessage(CONVERSATION_ID, QUESTION)).thenReturn(userMessage());
         when(persistenceService.saveAssistantMessage(eq(CONVERSATION_ID), eq("你好"), anyList(), anyInt()))
                 .thenReturn(assistantMessage());
-        when(chatCompletionPort.stream(anyString(), anyString())).thenReturn(Flux.just("你", "好"));
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList())).thenReturn(Flux.just("你", "好"));
 
         List<ChatEvent> events = collect(chatService.chat(USER_ID,
                 new ChatRequest(null, SHOP_ID, QUESTION)));
@@ -163,7 +168,7 @@ class ChatServiceTest {
     @Test
     void chatEmitsTimeoutErrorEventWhenPortTimesOut() {
         stubAnswerableFlow(QUESTION);
-        when(chatCompletionPort.stream(anyString(), anyString()))
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList()))
                 .thenReturn(Flux.error(new TimeoutException("timeout")));
 
         List<ChatEvent> events = collect(chatService.chat(USER_ID,
@@ -177,7 +182,7 @@ class ChatServiceTest {
     @Test
     void chatEmitsUnavailableErrorEventForUnexpectedFailure() {
         stubAnswerableFlow(QUESTION);
-        when(chatCompletionPort.stream(anyString(), anyString()))
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList()))
                 .thenReturn(Flux.error(new IllegalStateException("boom")));
 
         List<ChatEvent> events = collect(chatService.chat(USER_ID,
@@ -207,7 +212,7 @@ class ChatServiceTest {
     void chatCreatesConversationWithFirst30CharsAsTitle() {
         String longQuestion = "问".repeat(40);
         stubAnswerableFlow(longQuestion);
-        when(chatCompletionPort.stream(anyString(), anyString())).thenReturn(Flux.just("好"));
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList())).thenReturn(Flux.just("好"));
 
         collect(chatService.chat(USER_ID, new ChatRequest(null, SHOP_ID, longQuestion)));
 
@@ -225,7 +230,7 @@ class ChatServiceTest {
         when(persistenceService.saveUserMessage(CONVERSATION_ID, QUESTION)).thenReturn(userMessage());
         when(persistenceService.saveAssistantMessage(eq(CONVERSATION_ID), eq("你好"), anyList(), anyInt()))
                 .thenReturn(assistantMessage());
-        when(chatCompletionPort.stream(anyString(), anyString())).thenReturn(Flux.just("你", "好"));
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList())).thenReturn(Flux.just("你", "好"));
 
         List<ChatEvent> events = collect(chatService.chat(USER_ID,
                 new ChatRequest(CONVERSATION_ID, SHOP_ID, QUESTION)));
@@ -246,7 +251,7 @@ class ChatServiceTest {
                 new ChatTurn(ChatTurn.ROLE_USER, "旧问题"),
                 new ChatTurn(ChatTurn.ROLE_ASSISTANT, "旧回答")));
         ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
-        when(chatCompletionPort.stream(anyString(), userPromptCaptor.capture()))
+        when(chatCompletionPort.stream(anyString(), userPromptCaptor.capture(), anyList()))
                 .thenReturn(Flux.just("你", "好"));
 
         collect(chatService.chat(USER_ID, new ChatRequest(null, SHOP_ID, QUESTION)));
@@ -269,6 +274,18 @@ class ChatServiceTest {
         assertThat(((BizException) error).getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
         verify(valueOperations, never()).increment(anyString());
         verifyNoInteractions(retrieverService, persistenceService, chatCompletionPort);
+    }
+
+    @Test
+    void chatPassesRegisteredToolsToCompletionPort() {
+        stubAnswerableFlow(QUESTION);
+        List<Object> tools = List.of("user-tools");
+        when(toolRegistry.toolsFor(any(ToolContext.class))).thenReturn(tools);
+        when(chatCompletionPort.stream(anyString(), anyString(), anyList())).thenReturn(Flux.just("好"));
+
+        collect(chatService.chat(USER_ID, new ChatRequest(null, SHOP_ID, QUESTION)));
+
+        verify(chatCompletionPort).stream(anyString(), anyString(), eq(tools));
     }
 
     private void stubAnswerableFlow(String question) {

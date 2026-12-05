@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -55,6 +56,8 @@ class CouponServiceTest {
     private static final Long COUPON_ID = 200L;
     private static final Long SHOP_ID = 100L;
     private static final Long OTHER_SHOP_ID = 200L;
+    private static final Long ORDER_ID = 900L;
+    private static final Long OTHER_ORDER_ID = 901L;
 
     @Mock
     private UserCouponMapper userCouponMapper;
@@ -428,6 +431,76 @@ class CouponServiceTest {
         couponService.bindOrder(COUPON_ID, null);
 
         verifyNoInteractions(userCouponMapper);
+    }
+
+    /* ---------------- release ---------------- */
+
+    @Test
+    void releaseShouldResetCouponWhenOrderMatches() {
+        when(userCouponMapper.releaseUsed(COUPON_ID, ORDER_ID)).thenReturn(1);
+
+        couponService.release(COUPON_ID, ORDER_ID);
+
+        // 条件全部内联在 UPDATE 中，单语句完成回退，不做先查后改
+        verify(userCouponMapper).releaseUsed(COUPON_ID, ORDER_ID);
+        verify(userCouponMapper, never()).update(isNull(), any());
+    }
+
+    @Test
+    void releaseShouldNotUpdateWhenOrderIdMismatch() {
+        when(userCouponMapper.releaseUsed(COUPON_ID, OTHER_ORDER_ID)).thenReturn(0);
+
+        couponService.release(COUPON_ID, OTHER_ORDER_ID);
+
+        // order_id 参与 WHERE：不匹配时影响 0 行，方法静默返回且 orderId 原样下传
+        verify(userCouponMapper).releaseUsed(COUPON_ID, OTHER_ORDER_ID);
+        verify(userCouponMapper, never()).update(isNull(), any());
+    }
+
+    @Test
+    void releaseShouldBeIdempotentOnRepeatedCalls() {
+        // 第一次命中 1 行，第二次券已是 UNUSED，命中 0 行
+        when(userCouponMapper.releaseUsed(COUPON_ID, ORDER_ID)).thenReturn(1, 0);
+
+        couponService.release(COUPON_ID, ORDER_ID);
+        couponService.release(COUPON_ID, ORDER_ID);
+
+        verify(userCouponMapper, times(2)).releaseUsed(COUPON_ID, ORDER_ID);
+        verify(userCouponMapper, never()).update(isNull(), any());
+    }
+
+    /* ---------------- expireBatch ---------------- */
+
+    @Test
+    void expireBatchShouldReturnAffectedRows() {
+        when(userCouponMapper.expireBatch(200)).thenReturn(7);
+
+        assertThat(couponService.expireBatch(200)).isEqualTo(7);
+
+        verify(userCouponMapper).expireBatch(200);
+    }
+
+    @Test
+    void expireBatchShouldClampLimitIntoOneToTwoHundred() {
+        when(userCouponMapper.expireBatch(200)).thenReturn(3);
+        when(userCouponMapper.expireBatch(1)).thenReturn(0);
+
+        // 上界收敛到 200
+        assertThat(couponService.expireBatch(1000)).isEqualTo(3);
+        // 下界收敛到 1，避免 limit<=0 空转
+        assertThat(couponService.expireBatch(-5)).isZero();
+
+        verify(userCouponMapper).expireBatch(200);
+        verify(userCouponMapper).expireBatch(1);
+    }
+
+    @Test
+    void expireBatchShouldReturnZeroWhenNothingToExpire() {
+        when(userCouponMapper.expireBatch(50)).thenReturn(0);
+
+        assertThat(couponService.expireBatch(50)).isZero();
+
+        verify(userCouponMapper).expireBatch(50);
     }
 
     /* ---------------- fixtures ---------------- */

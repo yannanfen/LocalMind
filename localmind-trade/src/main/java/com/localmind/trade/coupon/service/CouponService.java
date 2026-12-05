@@ -29,7 +29,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 用户侧优惠券：领取、我的券、下单锁定核销。
+ * 用户侧优惠券：领取、我的券、下单锁定核销、取消订单回退与过期批处理。
  *
  * <p>库存与一人一张都依赖数据库约束，不引入 Redis：{@code uk_user_template} 拦截重复领取，
  * {@code UPDATE ... WHERE remaining > 0} 拦截超发。
@@ -44,6 +44,9 @@ public class CouponService {
 
     /** 实付金额下限：抵扣后至少还需支付 0.01 元，避免 0 元单。 */
     private static final BigDecimal MIN_PAY_AMOUNT = new BigDecimal("0.01");
+
+    /** 过期任务单批上限：一条 SQL 最多处理 200 条，避免长事务与长时间持锁。 */
+    private static final int MAX_EXPIRE_BATCH = 200;
 
     private final UserCouponMapper userCouponMapper;
     private final CouponTemplateMapper couponTemplateMapper;
@@ -197,6 +200,37 @@ public class CouponService {
                 .eq(UserCoupon::getId, couponId)
                 .eq(UserCoupon::getStatus, CouponStatus.USED)
                 .set(UserCoupon::getOrderId, orderId));
+    }
+
+    /**
+     * 取消订单回退券：仅当券为 {@code USED} 且 {@code order_id} 与参数一致时置回 {@code UNUSED}，
+     * 同时清空 {@code order_id}、{@code used_at}。
+     *
+     * <p>幂等由 SQL 的 {@code WHERE status='USED' AND order_id=?} 保证：取消订单可能被重复调用
+     * （用户重复点击、超时关单与手动取消并发），影响行数为 0 时静默返回，不抛异常。
+     *
+     * <p><b>有意不校验过期</b>：订单取消时即使券已过期也回到 {@code UNUSED}，再由过期任务
+     * {@link #expireBatch(int)} 统一置为 {@code EXPIRED}。这偏离《详细设计》§3.3
+     * “订单取消时 USED→UNUSED（仅当未过期）”，原因是取消订单不应因券已过期而失败；
+     * 回退后的过期券在下次过期任务（每日 03:05）会被收口，不会重新被使用——
+     * {@link #lockForUse(Long, Long, Long, BigDecimal)} 仍会校验有效期。
+     */
+    public void release(Long couponId, Long orderId) {
+        userCouponMapper.releaseUsed(couponId, orderId);
+    }
+
+    /**
+     * 过期任务单批处理：把已到期且仍为 {@code UNUSED} 的券置为 {@code EXPIRED}。
+     *
+     * <p>{@code limit} 收敛到 {@code [1, 200]}，防止调用方传入 0/负数导致空转或过大导致长事务；
+     * 重复执行幂等（SQL 只命中 {@code UNUSED} 且 {@code expire_at < NOW()}）。
+     *
+     * @param limit 期望批量，超出范围时按边界值处理
+     * @return 本次实际置为 {@code EXPIRED} 的行数，为 0 表示没有待过期券
+     */
+    public int expireBatch(int limit) {
+        int bounded = Math.min(Math.max(limit, 1), MAX_EXPIRE_BATCH);
+        return userCouponMapper.expireBatch(bounded);
     }
 
     /** 满减取券面额与订单金额较小者；折扣按 {@code amount * rate} 四舍五入到 2 位后求差额。 */

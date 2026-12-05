@@ -1,0 +1,140 @@
+package com.localmind.ai.config;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * AI 域配置（AI-03）。
+ *
+ * <p>默认值面向本地开发：DeepSeek 对话 + SiliconFlow embedding + 内存向量库，
+ * 无外部依赖即可启动；生产环境通过环境变量覆盖 baseUrl/apiKey。
+ *
+ * <p>本类用 {@code @Component} 注册，与 {@code CacheProperties} 保持一致，
+ * 仓库未开启 {@code @ConfigurationPropertiesScan}；不要再重复
+ * {@code @EnableConfigurationProperties(AiProperties.class)}，否则会出现两个同类型 Bean。
+ *
+ * <p>密钥只从环境变量注入，代码中不写任何默认 secret。
+ */
+@Getter
+@Setter
+@Component
+@Validated
+@ConfigurationProperties(prefix = "localmind.ai")
+public class AiProperties {
+
+    /** 对话模型（OpenAI 兼容协议），默认 DeepSeek。 */
+    @Valid
+    @NotNull
+    private Provider provider = new Provider();
+
+    /** 向量化模型，默认 SiliconFlow 的 bge-m3。 */
+    @Valid
+    @NotNull
+    private Embedding embedding = new Embedding();
+
+    /** 检索索引（Elasticsearch）。 */
+    @Valid
+    @NotNull
+    private Es es = new Es();
+
+    /** 向量库实现：memory 本地内存，es 走 Elasticsearch。 */
+    @Pattern(regexp = "memory|es", message = "vectorStore 仅支持 memory 或 es")
+    private String vectorStore = "memory";
+
+    /** 检索参数。 */
+    @Valid
+    @NotNull
+    private Retrieval retrieval = new Retrieval();
+
+    @Getter
+    @Setter
+    public static class Provider {
+
+        /** OpenAI 兼容地址，默认 DeepSeek。 */
+        @NotBlank
+        private String baseUrl = "https://api.deepseek.com";
+
+        /** 从 DEEPSEEK_API_KEY 等环境变量注入，默认空表示未配置。 */
+        private String apiKey = "";
+
+        @NotBlank
+        private String model = "deepseek-chat";
+
+        /** 单次调用超时，默认 30s。 */
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(30);
+    }
+
+    @Getter
+    @Setter
+    public static class Embedding {
+
+        /** OpenAI 兼容地址，默认 SiliconFlow。 */
+        @NotBlank
+        private String baseUrl = "https://api.siliconflow.cn";
+
+        /** 从环境变量注入，默认空表示未配置。 */
+        private String apiKey = "";
+
+        @NotBlank
+        private String model = "BAAI/bge-m3";
+
+        /** bge-m3 输出维度。 */
+        @Min(1)
+        private Integer dimension = 1024;
+
+        /** 单次向量化批量大小。 */
+        @Min(1)
+        private Integer batchSize = 16;
+    }
+
+    @Getter
+    @Setter
+    public static class Es {
+
+        /** 集群地址列表。 */
+        private List<String> uris = new ArrayList<>(List.of("http://127.0.0.1:9200"));
+
+        /** 索引名。 */
+        @NotBlank
+        private String index = "localmind_kb";
+
+        /** 启用安全认证时填写，默认空。 */
+        private String username = "";
+
+        /** 启用安全认证时填写，默认空。 */
+        private String password = "";
+    }
+
+    @Getter
+    @Setter
+    public static class Retrieval {
+
+        /** 最终注入上下文的 chunk 数。 */
+        @Min(1)
+        private Integer topK = 5;
+
+        /** 相似度阈值，低于该值的 chunk 直接丢弃。 */
+        @DecimalMin("0.0")
+        @DecimalMax("1.0")
+        private Double minScore = 0.65;
+
+        /** 检索整体超时，超时后降级为无 RAG 回答。 */
+        @NotNull
+        private Duration timeout = Duration.ofMillis(800);
+    }
+}

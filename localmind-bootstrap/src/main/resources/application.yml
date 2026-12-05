@@ -10,6 +10,12 @@ spring:
     time-zone: Asia/Shanghai
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  ai:
+    # M0 只引入 Spring AI 依赖，尚未接入模型调用（不发起任何网络请求）。
+    # starter 的 OpenAI 自动配置在缺少 spring.ai.openai.api-key 时会导致上下文启动失败，
+    # 这里给一个显式占位值；AI-05 接入时用 localmind.ai.* 的真实 provider 配置覆盖。
+    openai:
+      api-key: ${SPRING_AI_OPENAI_API_KEY:localmind-m0-placeholder}
   datasource:
     url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3307}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
     username: ${MYSQL_USER:localmind}

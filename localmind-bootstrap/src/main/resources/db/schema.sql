@@ -187,3 +187,92 @@ CREATE TABLE IF NOT EXISTS `seckill_order` (
     UNIQUE KEY `uk_activity_user` (`activity_id`, `user_id`),
     KEY `idx_order_no` (`order_no`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'Seckill order';
+
+-- =====================================================================
+-- AI 域（D11）：知识库、会话、工具审计、用量
+-- 所有表带 created_at/updated_at，以复用 common 模块 BaseEntity 与自动填充。
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS `kb_document` (
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `shop_id`     BIGINT UNSIGNED NOT NULL COMMENT '归属店铺',
+    `doc_type`    VARCHAR(20)     NOT NULL COMMENT 'FAQ/PRODUCT/POLICY/ORDER_RULE 等',
+    `title`       VARCHAR(200)    NOT NULL,
+    `file_path`   VARCHAR(500)    NOT NULL COMMENT '原始文件路径或对象存储 key',
+    `status`      VARCHAR(20)     NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/PARSING/INDEXING/READY/FAILED',
+    `error_msg`   VARCHAR(500)    DEFAULT NULL COMMENT '失败原因',
+    `chunk_count` INT             NOT NULL DEFAULT 0 COMMENT '切分后的 chunk 数',
+    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_shop_status` (`shop_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '知识库文档';
+
+CREATE TABLE IF NOT EXISTS `kb_chunk` (
+    `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `document_id`  BIGINT UNSIGNED NOT NULL,
+    `shop_id`      BIGINT UNSIGNED NOT NULL,
+    `parent_id`    BIGINT UNSIGNED DEFAULT NULL COMMENT '父块，null 表示顶级块',
+    `chunk_index`  INT             NOT NULL COMMENT '文档内顺序，从 0 开始',
+    `content`      TEXT            NOT NULL,
+    `token_count`  INT             NOT NULL DEFAULT 0,
+    `effective_at` DATETIME        DEFAULT NULL COMMENT '生效时间；null 表示不受时间约束',
+    `visibility`   VARCHAR(20)     NOT NULL DEFAULT 'PUBLIC' COMMENT 'PUBLIC/INTERNAL',
+    `created_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_doc` (`document_id`),
+    KEY `idx_shop` (`shop_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '知识库分块';
+
+CREATE TABLE IF NOT EXISTS `ai_conversation` (
+    `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id`    BIGINT UNSIGNED NOT NULL,
+    `shop_id`    BIGINT UNSIGNED DEFAULT NULL COMMENT '店铺维度会话；null 表示通用会话',
+    `title`      VARCHAR(100)    NOT NULL DEFAULT '' COMMENT '会话标题，可由首条消息摘要生成',
+    `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 会话';
+
+CREATE TABLE IF NOT EXISTS `ai_message` (
+    `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `conversation_id` BIGINT UNSIGNED NOT NULL,
+    `role`            VARCHAR(20)     NOT NULL COMMENT 'USER/ASSISTANT/SYSTEM/TOOL',
+    `content`         TEXT            NOT NULL,
+    `tokens`          INT             NOT NULL DEFAULT 0,
+    `latency_ms`      INT             NOT NULL DEFAULT 0,
+    `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_conv` (`conversation_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 消息';
+
+CREATE TABLE IF NOT EXISTS `ai_tool_audit` (
+    `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id`         BIGINT UNSIGNED NOT NULL,
+    `conversation_id` BIGINT UNSIGNED DEFAULT NULL,
+    `tool_name`       VARCHAR(50)     NOT NULL,
+    `arguments`       TEXT            NULL COMMENT '调用参数 JSON',
+    `result_summary`  VARCHAR(500)    DEFAULT NULL COMMENT '结果摘要，避免存全量敏感数据',
+    `success`         TINYINT         NOT NULL DEFAULT 0 COMMENT '0 失败 1 成功',
+    `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user_time` (`user_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 工具调用审计';
+
+CREATE TABLE IF NOT EXISTS `ai_usage` (
+    `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id`           BIGINT UNSIGNED NOT NULL,
+    `conversation_id`   BIGINT UNSIGNED DEFAULT NULL,
+    `model`             VARCHAR(50)     NOT NULL,
+    `prompt_tokens`     INT             NOT NULL DEFAULT 0,
+    `completion_tokens` INT             NOT NULL DEFAULT 0,
+    `cost`              DECIMAL(10, 4)  NOT NULL DEFAULT 0.0000 COMMENT '预估费用，单位元',
+    `created_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_user_time` (`user_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 用量';

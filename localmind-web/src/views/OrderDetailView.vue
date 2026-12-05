@@ -79,7 +79,12 @@ async function handleCancel(): Promise<void> {
   try {
     await cancelOrder(current.orderNo)
     ElMessage.success('订单已取消')
-    await load()
+    try {
+      // 静默刷新状态，避免整页回到骨架屏
+      order.value = await fetchOrderDetail(current.orderNo)
+    } catch {
+      // 刷新失败不影响取消结果，保留旧数据并允许用户手动重试
+    }
   } catch (error) {
     // 40900（状态不允许取消）等错误由 http 拦截器使用后端 message 提示；
     // 冲突时刷新详情，让页面状态与后端保持一致。

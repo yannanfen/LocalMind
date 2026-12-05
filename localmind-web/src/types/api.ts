@@ -127,6 +127,10 @@ export interface Order {
   discountAmount: number
   payAmount: number
   expireAt: string
+  /** 收货地址；后端当前版本未返回，前端按需展示。 */
+  address?: string | null
+  /** 订单备注；后端当前版本未返回，前端按需展示。 */
+  remark?: string | null
   items: OrderItemView[]
 }
 
@@ -138,4 +142,50 @@ export interface OrderBrief {
   payAmount: number
   status: string
   createdAt: string
+}
+
+/** `OrderQuery`：我的订单分页查询，`status` 缺省表示全部状态。 */
+export interface OrderQuery {
+  status?: string
+  page?: number
+  size?: number
+}
+
+/**
+ * `SeckillActivityResponse`：用户侧秒杀活动。
+ *
+ * <p>status：0 已下线，1 已上线，2 已结束；列表接口只返回可参与的活动。
+ * 名称与原价在不同后端版本中字段名不同（`name` / `productName`、`originalPrice`），
+ * 展示时做回退，缺省不渲染对应区块。
+ */
+export interface SeckillActivity {
+  id: EntityId
+  shopId: EntityId
+  productId: EntityId
+  /** 活动名称；缺省时回退到 `productName`。 */
+  name?: string
+  /** 商品名称；部分后端版本用它代替 `name`。 */
+  productName?: string
+  seckillPrice: number
+  /** 原价，用于划线展示；缺省时隐藏。 */
+  originalPrice?: number | null
+  stock: number
+  /** 剩余库存；缺省时按 `stock` 处理。 */
+  remaining?: number
+  startAt: string
+  endAt: string
+  status: number
+}
+
+/** `SeckillQuery`：秒杀活动分页查询。 */
+export interface SeckillQuery {
+  shopId?: EntityId
+  page?: number
+  size?: number
+}
+
+/** `SeckillGrabResult`：抢购受理结果，`status=QUEUED` 表示已进入异步落单队列。 */
+export interface SeckillGrabResult {
+  activityId: EntityId
+  status: string
 }

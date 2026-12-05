@@ -43,8 +43,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/seckill',
     name: 'seckill',
-    component: () => import('@/views/PlaceholderView.vue'),
-    props: { title: '秒杀专区' },
+    component: () => import('@/views/SeckillView.vue'),
     meta: { title: '秒杀专区', hideHeader: false }
   },
   {
@@ -57,8 +56,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/orders',
     name: 'orders',
-    component: () => import('@/views/PlaceholderView.vue'),
+    component: () => import('@/views/OrderListView.vue'),
     meta: { title: '我的订单', requiresAuth: true }
+  },
+  {
+    path: '/orders/:orderNo',
+    name: 'order-detail',
+    component: () => import('@/views/OrderDetailView.vue'),
+    meta: { title: '订单详情', requiresAuth: true }
   },
   {
     path: '/merchant',

@@ -5,6 +5,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -21,6 +23,11 @@ public class AiAsyncConfig {
 
     /** 知识库文档处理线程池的 Bean 名，同时也是 {@code @Async} 的限定符。 */
     public static final String KB_EXECUTOR = "kbTaskExecutor";
+
+    /** 检索两路并行执行的线程池 Bean 名（AI-16）。 */
+    public static final String RETRIEVAL_EXECUTOR = "retrievalExecutor";
+
+    private static final int RETRIEVAL_THREADS = 8;
 
     private static final int CORE_POOL_SIZE = 2;
 
@@ -45,5 +52,20 @@ public class AiAsyncConfig {
         executor.setAwaitTerminationSeconds(30);
         executor.initialize();
         return executor;
+    }
+
+    /**
+     * 检索两路（BM25 / KNN）并行执行用的线程池。
+     *
+     * <p>检索是 IO 等待型任务，固定 8 个守护线程足够；关闭容器时调用 {@code shutdown()}，
+     * 已在执行的任务由超时逻辑自行取消。
+     */
+    @Bean(name = RETRIEVAL_EXECUTOR, destroyMethod = "shutdown")
+    public ExecutorService retrievalExecutor() {
+        return Executors.newFixedThreadPool(RETRIEVAL_THREADS, runnable -> {
+            Thread thread = new Thread(runnable, "ai-retrieval-");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 }

@@ -45,7 +45,8 @@ class RetrieverServiceTest {
         // RRF 分数量纲约 0.016，默认 0.65 会全部过滤；常规用例把阈值降到 0 以便观察融合结果。
         properties.getRetrieval().setMinScore(0.0);
         service = new RetrieverService(bm25Searcher, knnSearcher, new RrfFuser(),
-                new CitationService(), new AnswerGuard(), webSearchService, properties);
+                new CitationService(), new AnswerGuard(), webSearchService, properties,
+                Runnable::run);
     }
 
     /**
@@ -257,6 +258,48 @@ class RetrieverServiceTest {
 
         assertThat(result.citations()).extracting(Citation::docId).containsExactly(101L, 102L, 103L);
         assertThat(result.chunks()).hasSize(result.citations().size());
+    }
+
+    /**
+     * 单路超时（默认 800ms）应按空结果降级，另一路结果仍然返回。
+     */
+    @Test
+    void shouldDegradeWhenOnePathTimesOut() {
+        properties.getRetrieval().setTimeout(java.time.Duration.ofMillis(30));
+        when(bm25Searcher.search(SHOP_ID, "营业", 10)).thenReturn(List.of(
+                chunk(8L, 80L, "营业时间", ScoredChunk.SOURCE_BM25)));
+        when(knnSearcher.search(SHOP_ID, "营业", 10)).thenAnswer(invocation -> {
+            Thread.sleep(300);
+            return List.of(knnChunk(9L, 90L, 0.9));
+        });
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            RetrieverService parallel = new RetrieverService(bm25Searcher, knnSearcher, new RrfFuser(),
+                    new CitationService(), new AnswerGuard(), webSearchService, properties, pool);
+            RetrievalResult result = parallel.retrieve(SHOP_ID, "营业");
+
+            assertThat(result.chunks()).extracting(ScoredChunk::chunkId).containsExactly(8L);
+            assertThat(result.refused()).isFalse();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * 其他门店无召回：检索应带 shopId 下传，两路都空时拒答。
+     */
+    @Test
+    void shouldRefuseWhenOtherShopHasNoEvidence() {
+        when(bm25Searcher.search(99L, "跨店问题", 10)).thenReturn(List.of());
+        when(knnSearcher.search(99L, "跨店问题", 10)).thenReturn(List.of());
+
+        RetrievalResult result = service.retrieve(99L, "跨店问题");
+
+        assertThat(result.chunks()).isEmpty();
+        assertThat(result.refused()).isTrue();
+        assertThat(result.refusalReason()).isEqualTo(AnswerGuard.REASON_NO_EVIDENCE);
+        verify(bm25Searcher).search(99L, "跨店问题", 10);
+        verify(knnSearcher).search(99L, "跨店问题", 10);
     }
 
     private static ScoredChunk chunk(long chunkId, long docId, String content, String source) {

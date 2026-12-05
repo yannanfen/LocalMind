@@ -9,10 +9,17 @@ import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -44,6 +51,7 @@ public class RetrieverService {
     private final AnswerGuard answerGuard;
     private final WebSearchService webSearchService;
     private final AiProperties properties;
+    private final Executor retrievalExecutor;
 
     public RetrieverService(Bm25Searcher bm25Searcher,
                             KnnSearcher knnSearcher,
@@ -51,7 +59,8 @@ public class RetrieverService {
                             CitationService citationService,
                             AnswerGuard answerGuard,
                             WebSearchService webSearchService,
-                            AiProperties properties) {
+                            AiProperties properties,
+                            @Qualifier("retrievalExecutor") Executor retrievalExecutor) {
         this.bm25Searcher = bm25Searcher;
         this.knnSearcher = knnSearcher;
         this.rrfFuser = rrfFuser;
@@ -59,6 +68,7 @@ public class RetrieverService {
         this.answerGuard = answerGuard;
         this.webSearchService = webSearchService;
         this.properties = properties;
+        this.retrievalExecutor = retrievalExecutor;
     }
 
     /**
@@ -78,10 +88,14 @@ public class RetrieverService {
         int topK = retrieval.getTopK();
         int candidateLimit = Math.max(topK * 2, 10);
 
-        List<ScoredChunk> bm25 = safeSearch("BM25",
+        // 两路并行提交，再按各自的整体超时等待；超时或异常的一路降级为空。
+        CompletableFuture<List<ScoredChunk>> bm25Future = submit(
                 () -> bm25Searcher.search(shopId, trimmedQuery, candidateLimit));
-        List<ScoredChunk> knn = safeSearch("KNN",
+        CompletableFuture<List<ScoredChunk>> knnFuture = submit(
                 () -> knnSearcher.search(shopId, trimmedQuery, candidateLimit));
+        Duration timeout = retrieval.getTimeout();
+        List<ScoredChunk> bm25 = await("BM25", bm25Future, timeout);
+        List<ScoredChunk> knn = await("KNN", knnFuture, timeout);
         double minScore = retrieval.getMinScore();
         boolean hadCandidates = !bm25.isEmpty() || !knn.isEmpty();
         List<ScoredChunk> knnAboveThreshold = knn.stream()
@@ -111,14 +125,33 @@ public class RetrieverService {
     }
 
     /**
-     * 单路检索降级：异常或 {@code null} 返回值都归一为空列表。
+     * 提交单路检索；返回 {@code null} 归一为空列表。
      */
-    private List<ScoredChunk> safeSearch(String path, Supplier<List<ScoredChunk>> search) {
+    private CompletableFuture<List<ScoredChunk>> submit(Supplier<List<ScoredChunk>> search) {
+        return CompletableFuture.supplyAsync(search, retrievalExecutor)
+                .thenApply(result -> result == null ? List.of() : result);
+    }
+
+    /**
+     * 等待单路结果：超时取消任务、异常记 warn，均按空列表降级。
+     */
+    private List<ScoredChunk> await(String path,
+                                    CompletableFuture<List<ScoredChunk>> future,
+                                    Duration timeout) {
         try {
-            List<ScoredChunk> result = search.get();
-            return result == null ? List.of() : result;
-        } catch (RuntimeException ex) {
-            log.warn("{} 召回失败，按空结果降级: {}", path, ex.toString());
+            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException ex) {
+            future.cancel(true);
+            log.warn("{} 召回超时（{}ms），按空结果降级", path, timeout.toMillis());
+            return List.of();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
+            log.warn("{} 召回被中断，按空结果降级", path);
+            return List.of();
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+            log.warn("{} 召回失败，按空结果降级: {}", path, cause.toString());
             return List.of();
         }
     }

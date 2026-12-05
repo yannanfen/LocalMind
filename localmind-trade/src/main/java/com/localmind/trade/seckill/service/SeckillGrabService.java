@@ -27,9 +27,9 @@ import java.util.List;
  * {@link SeckillPreheatJob} 预热，key 前缀直接复用该任务的常量，避免两处拼写漂移。
  *
  * <p><b>投递必须在返回之前完成</b>：若先返回再异步发送，发送失败时用户已拿到 {@code QUEUED}
- * 却永远等不到订单，且 Redis 库存已被扣掉。因此这里同步发送，失败即抛 {@code INTERNAL}，
- * 让用户重试；已扣减的 Redis 库存与用户标记由补偿任务（TR-36）回滚，本类不做补偿——
- * 否则会和消费者的失败处理重复回补。
+ * 却永远等不到订单，且 Redis 库存已被扣掉。因此这里同步发送，失败即先通过
+ * {@link SeckillCompensationService} 回滚本次占用（TR-36），再把原异常抛给用户。
+ * 补偿本身幂等，消费端的死信补偿重复触发也不会把库存回补两遍。
  *
  * <p>入口限流是临时实现（{@code INCR + EXPIRE}），TR-42 会替换为统一的
  * {@code @RateLimit} 令牌桶切面。
@@ -69,14 +69,17 @@ public class SeckillGrabService {
     private final SeckillService seckillService;
     private final RedisTemplate<String, String> redisTemplate;
     private final SeckillOrderProducer seckillOrderProducer;
+    private final SeckillCompensationService compensationService;
     private final DefaultRedisScript<Long> grabScript;
 
     public SeckillGrabService(SeckillService seckillService,
                               RedisTemplate<String, String> redisTemplate,
-                              SeckillOrderProducer seckillOrderProducer) {
+                              SeckillOrderProducer seckillOrderProducer,
+                              SeckillCompensationService compensationService) {
         this.seckillService = seckillService;
         this.redisTemplate = redisTemplate;
         this.seckillOrderProducer = seckillOrderProducer;
+        this.compensationService = compensationService;
         this.grabScript = new DefaultRedisScript<>();
         this.grabScript.setLocation(new ClassPathResource("lua/seckill_grab.lua"));
         this.grabScript.setResultType(Long.class);
@@ -108,8 +111,14 @@ public class SeckillGrabService {
             }
             return switch (code.intValue()) {
                 case 1 -> {
-                    // Lua 已扣减库存并记录用户，投递失败会抛 INTERNAL（补偿见类注释与 TR-36）
-                    seckillOrderProducer.send(new SeckillOrderMessage(activityId, userId));
+                    // Lua 已扣减库存并记录用户：投递失败必须先同步回滚本次占用，再原样抛出，
+                    // 否则“库存已扣、消息没发”会变成永远等不到订单的幽灵占用
+                    try {
+                        seckillOrderProducer.send(new SeckillOrderMessage(activityId, userId));
+                    } catch (RuntimeException sendFailure) {
+                        compensateOnSendFailure(activityId, userId);
+                        throw sendFailure;
+                    }
                     yield new SeckillGrabResult(activityId, STATUS_QUEUED);
                 }
                 case -1 -> throw new BizException(ErrorCode.CONFLICT, MSG_SOLD_OUT);
@@ -126,6 +135,22 @@ public class SeckillGrabService {
         } catch (RuntimeException e) {
             log.error("秒杀抢购 Redis 操作失败：activityId={}, userId={}", activityId, userId, e);
             throw new BizException(ErrorCode.INTERNAL, MSG_BUSY);
+        }
+    }
+
+    /**
+     * 入队失败后的同步补偿：回滚 Redis 库存与用户标记。
+     *
+     * <p>补偿自身失败只记 error、不覆盖原始发送异常——调用方仍应看到“排队失败，请重试”，
+     * 残留的不一致由 {@link com.localmind.trade.seckill.job.SeckillReconcileJob} 告警兜底。
+     * 补偿服务内部先写幂等键再执行脚本，重复触发不会多回补库存。
+     */
+    private void compensateOnSendFailure(Long activityId, Long userId) {
+        try {
+            compensationService.compensate(activityId, userId);
+        } catch (RuntimeException compensationFailure) {
+            log.error("秒杀入队失败后的同步补偿失败：activityId={}, userId={}",
+                    activityId, userId, compensationFailure);
         }
     }
 

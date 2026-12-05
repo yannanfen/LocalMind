@@ -6,6 +6,7 @@ import com.localmind.trade.seckill.dto.SeckillGrabResult;
 import com.localmind.trade.seckill.entity.SeckillActivity;
 import com.localmind.trade.seckill.mq.SeckillOrderMessage;
 import com.localmind.trade.seckill.mq.SeckillOrderProducer;
+import com.localmind.trade.seckill.service.SeckillCompensationService;
 import com.localmind.trade.seckill.service.SeckillGrabService;
 import com.localmind.trade.seckill.service.SeckillService;
 import com.localmind.trade.seckill.support.SeckillStatus;
@@ -59,6 +60,9 @@ class SeckillGrabServiceTest {
 
     @Mock
     private SeckillOrderProducer seckillOrderProducer;
+
+    @Mock
+    private SeckillCompensationService compensationService;
 
     @InjectMocks
     private SeckillGrabService seckillGrabService;
@@ -148,6 +152,27 @@ class SeckillGrabServiceTest {
                 .when(seckillOrderProducer).send(new SeckillOrderMessage(ACTIVITY_ID, USER_ID));
 
         // 入队失败不能返回 QUEUED：用户看到受理成功却永远等不到订单
+        assertThatThrownBy(() -> seckillGrabService.grab(ACTIVITY_ID, USER_ID))
+                .isInstanceOfSatisfying(BizException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INTERNAL);
+                    assertThat(ex.getMessage()).isEqualTo("抢购排队失败，请稍后重试");
+                });
+
+        // “库存已扣、消息没发”：必须同步回滚本次占用，且仍然把原始失败抛给用户
+        verify(compensationService).compensate(ACTIVITY_ID, USER_ID);
+    }
+
+    @Test
+    void grabShouldStillThrowOriginalFailureWhenCompensationAlsoFails() {
+        givenAvailableActivity();
+        givenRequestCount(1L);
+        givenScriptResult(1L);
+        doThrow(new BizException(ErrorCode.INTERNAL, "抢购排队失败，请稍后重试"))
+                .when(seckillOrderProducer).send(new SeckillOrderMessage(ACTIVITY_ID, USER_ID));
+        doThrow(new BizException(ErrorCode.INTERNAL, "秒杀补偿失败"))
+                .when(compensationService).compensate(ACTIVITY_ID, USER_ID);
+
+        // 补偿失败不能覆盖原始入队异常；残留差异交给对账任务告警
         assertThatThrownBy(() -> seckillGrabService.grab(ACTIVITY_ID, USER_ID))
                 .isInstanceOfSatisfying(BizException.class, ex -> {
                     assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INTERNAL);

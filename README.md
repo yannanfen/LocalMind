@@ -13,7 +13,7 @@
 | D1 | 多模块骨架、统一返回/异常、Actuator、Compose、CI、ADR | ✅ 已完成 |
 | D2 | 账号/商家/店铺/商品、JWT + RBAC、种子数据、OpenAPI | ✅ 已完成 |
 | D3–D5 | 券/订单/支付、前端骨架与 C 端页面 | ✅ 已完成 |
-| D6–D10 | 秒杀、Kafka 最终一致、二级缓存、限流、压测脚本 | ✅ 已完成（压测数字待实测回填） |
+| D6–D10 | 秒杀、Kafka 最终一致、二级缓存、限流、压测脚本 | ✅ 已完成（单机基线见压测报告） |
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
@@ -167,7 +167,8 @@ mvn -B -ntp -pl localmind-admin test -Dtest=ArchitectureTest
 | admin | — | ArchUnit 分层规则 |
 | web | 38 | SSE 解析、格式化、路由守卫 |
 
-压测脚本与压测说明见 [benchmark/README.md](benchmark/README.md)，压测结果待实测后回填 `docs/benchmark/report.md`。
+压测脚本与实测基线（1451 样本、0 非预期错误、商品 P95 3 ms / 下单 P95 19 ms）见
+[benchmark/README.md](benchmark/README.md) 与 [docs/benchmark/report.md](docs/benchmark/report.md)。
 
 ## 目录结构
 

@@ -29,4 +29,8 @@ public final class TradeStatus {
     /* 商品状态 */
     public static final int PRODUCT_OFF_SHELF = 0;
     public static final int PRODUCT_ON_SHELF = 1;
+
+    /* 优惠券模板状态 */
+    public static final int COUPON_TEMPLATE_DISABLED = 0;
+    public static final int COUPON_TEMPLATE_ENABLED = 1;
 }

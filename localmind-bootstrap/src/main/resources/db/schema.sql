@@ -56,3 +56,38 @@ CREATE TABLE IF NOT EXISTS `product` (
     PRIMARY KEY (`id`),
     KEY `idx_product_shop_status` (`shop_id`, `status`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '商品';
+
+CREATE TABLE IF NOT EXISTS `coupon_template` (
+    `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `shop_id`          BIGINT UNSIGNED NOT NULL,
+    `name`             VARCHAR(50)     NOT NULL,
+    `type`             VARCHAR(20)     NOT NULL COMMENT 'FULL_REDUCTION 满减 / DISCOUNT 折扣',
+    `threshold_amount` DECIMAL(10, 2)  NOT NULL DEFAULT 0.00 COMMENT '使用门槛，0 表示无门槛',
+    `discount_amount`  DECIMAL(10, 2)  DEFAULT NULL COMMENT '满减金额',
+    `discount_rate`    DECIMAL(5, 4)   DEFAULT NULL COMMENT '折扣率，0.85 表示 85 折',
+    `total`            INT             NOT NULL DEFAULT 0 COMMENT '发行总量',
+    `remaining`        INT             NOT NULL DEFAULT 0 COMMENT '剩余数量',
+    `valid_from`       DATETIME        NOT NULL,
+    `valid_to`         DATETIME        NOT NULL,
+    `status`           TINYINT         NOT NULL DEFAULT 1 COMMENT '0 停用 1 启用',
+    `created_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_shop_status` (`shop_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '优惠券模板';
+
+CREATE TABLE IF NOT EXISTS `user_coupon` (
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id`     BIGINT UNSIGNED NOT NULL,
+    `template_id` BIGINT UNSIGNED NOT NULL,
+    `status`      VARCHAR(20)     NOT NULL DEFAULT 'UNUSED' COMMENT 'UNUSED/USED/EXPIRED',
+    `order_id`    BIGINT UNSIGNED DEFAULT NULL,
+    `received_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `used_at`     DATETIME        DEFAULT NULL,
+    `expire_at`   DATETIME        NOT NULL,
+    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_template` (`user_id`, `template_id`),
+    KEY `idx_user_status` (`user_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '用户优惠券';

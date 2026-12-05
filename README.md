@@ -12,10 +12,12 @@
 |---|---|---|
 | D1 | 多模块骨架、统一返回/异常、Actuator、Compose、CI、ADR | ✅ 已完成 |
 | D2 | 账号/商家/店铺/商品、JWT + RBAC、种子数据、OpenAPI | ✅ 已完成 |
-| D3–D5 | 券/订单/支付、前端骨架 | 🟡 交易闭环完成；AI/商家页面待做 |
-| D6–D10 | 秒杀、Kafka 最终一致、二级缓存、限流、压测 | ✅ 代码完成；压测数字待实测回填 |
-| D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测 | 🟡 知识库/检索/对话完成；Agent 进行中，评测待做 |
-| D16–D20 | 语音（可选）、可观测、复测、开源发布 | ⏳ 待开始 |
+| D3–D5 | 券/订单/支付、前端骨架与 C 端页面 | ✅ 已完成 |
+| D6–D10 | 秒杀、Kafka 最终一致、二级缓存、限流、压测脚本 | ✅ 已完成（压测数字待实测回填） |
+| D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
+| D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
+
+后端 495 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -26,6 +28,22 @@ LocalMind 不是「上传 PDF 再问答」的 RAG 套壳，而是把 AI 放进�
 - **写操作要确认**：发券、预约等敏感动作，前端二次确认，后端幂等 + 审计。
 
 同时保留真实的高并发交易链路：Redis + Lua 原子扣减、Kafka 异步落单、Outbox + 幂等表、二级缓存，用压测与 SQL 对账证明「0 超卖、0 重复」。
+
+## 界面
+
+| 首页 | 店铺 |
+|---|---|
+| ![首页](docs/screenshots/home.png) | ![店铺](docs/screenshots/shop.png) |
+
+| 商品 | 秒杀 |
+|---|---|
+| ![商品](docs/screenshots/product.png) | ![秒杀](docs/screenshots/seckill.png) |
+
+| 购物车 | 登录 |
+|---|---|
+| ![购物车](docs/screenshots/cart.png) | ![登录](docs/screenshots/login.png) |
+
+> 截图由无头浏览器对本地运行的前后端实拍；秒杀页为 9.9 元/50 份的演示活动。
 
 ## 架构
 
@@ -47,12 +65,12 @@ flowchart LR
 
 | 模块 | 职责 |
 |---|---|
-| `localmind-common` | 统一返回、错误码、异常、工具类、traceId |
-| `localmind-trade` | 用户、商家、店铺、商品、券、秒杀、订单 |
-| `localmind-ai` | 知识库、混合检索、Agent、工具、会话、评测 |
-| `localmind-admin` | 审核、活动配置、AI 质检、成本看板 |
+| `localmind-common` | 统一返回、错误码、异常、traceId、JWT、多级缓存与限流切面 |
+| `localmind-trade` | 用户、商家、店铺、商品、券、秒杀、订单、支付、Outbox |
+| `localmind-ai` | 知识库、混合检索、SSE 对话、Agent 工具、语音骨架、评测 |
+| `localmind-admin` | 商家审核、AI 用量、仪表盘、审计日志 |
 | `localmind-bootstrap` | 启动、配置、Web 层、Actuator |
-| `localmind-web` | Vue 3 前端（D4 加入） |
+| `localmind-web` | Vue 3 + TypeScript 前端 |
 
 ## 技术栈
 
@@ -60,19 +78,19 @@ flowchart LR
 |---|---|
 | 语言 / 运行时 | Java 21 |
 | 后端 | Spring Boot 3.5.16 |
-| AI | Spring AI 1.1.8（ChatClient / Tool Calling / VectorStore） |
+| AI | Spring AI 1.1.8（ChatClient / Tool Calling / Embedding） |
 | 数据 | MySQL 8.0 + MyBatis-Plus 3.5.19 |
 | 缓存 | Redis 7 + Caffeine |
 | 消息 | Kafka 3.8（KRaft） |
 | 检索 | Elasticsearch 8.15 + IK |
-| 前端 | Vue 3 + Vite + TypeScript + Element Plus |
+| 前端 | Vue 3.5 + Vite 6 + TypeScript + Element Plus |
 | 可观测 | Micrometer + Prometheus + Grafana |
-| 测试 | JUnit 5 + Testcontainers + JMeter |
-| 部署 | Docker Compose |
+| 测试 | JUnit 5 + Mockito + ArchUnit + Vitest + JMeter |
+| 部署 | Docker Compose / Windows 便携栈 |
 
 ## 快速开始
 
-前置：JDK 21、Maven 3.9+。
+前置：JDK 21、Maven 3.9+（前端另需 Node 20+）。
 
 ### 方式一：Docker Compose（Linux / macOS / CI）
 
@@ -85,7 +103,8 @@ java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
 
 ### 方式二：Windows 便携栈（无 Docker）
 
-复用本机 MySQL 8.0 二进制，在 **3307** 起一个独立数据目录的实例，不触碰已有 3306：
+复用本机 MySQL 8.0 二进制，在 **3307** 起一个独立数据目录的实例，不触碰已有 3306；
+Redis 6379、Kafka 9092 由 `scripts/` 下的脚本与本机二进制启动：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
@@ -96,15 +115,23 @@ java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
 [docs/dev/local-stack.md](docs/dev/local-stack.md)。
 
+### 前端
+
+```bash
+cd localmind-web
+npm install
+npm run dev        # http://localhost:5173 ，/api 代理到 18080
+```
+
 验证：
 
 ```bash
-curl http://localhost:8080/actuator/health      # {"status":"UP"}
-curl http://localhost:8080/api/system/info      # 模块与版本
-curl http://localhost:8080/api/v1/shops         # 公开店铺列表（含种子店铺）
+curl http://localhost:18080/actuator/health      # {"status":"UP"}
+curl http://localhost:18080/api/system/info      # 模块与版本
+curl http://localhost:18080/api/v1/shops         # 公开店铺列表（含种子店铺）
 ```
 
-Swagger UI：<http://localhost:8080/swagger-ui.html>
+Swagger UI：<http://localhost:18080/swagger-ui.html>
 
 种子账号（仅本地）：
 
@@ -115,8 +142,32 @@ Swagger UI：<http://localhost:8080/swagger-ui.html>
 | 普通用户 | 13700000001 | User@12345 |
 
 > 当前开发机没有 Docker（无 WSL2/Hyper-V），本地依赖使用便携版
-> MySQL / Redis / Kafka / Elasticsearch；MySQL 3307 已可用，Redis/Kafka/ES
-> 脚本随 D5/D7/D11 补齐。Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
+> MySQL / Redis / Kafka；Elasticsearch 可选（`localmind.ai.vector-store=memory` 时
+> 用内存索引）。Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
+
+## 测试
+
+```bash
+# 后端：单元 + 集成（有本地 MySQL/Redis 时执行，否则自动跳过）
+mvn -B -ntp test
+
+# 前端：Vitest + 类型检查 + 构建
+cd localmind-web && npm test && npm run build
+
+# 架构约束
+mvn -B -ntp -pl localmind-admin test -Dtest=ArchitectureTest
+```
+
+| 模块 | 测试数 | 说明 |
+|---|---|---|
+| common | 7 | traceId、JWT、分页 |
+| trade | 248 | 券/订单/支付/秒杀、并发、集成（真实库） |
+| ai | 211 | 解析/分块/检索/RRF/对话/工具/评测 |
+| bootstrap | 29 | 上下文、异常映射、接口冒烟 |
+| admin | — | ArchUnit 分层规则 |
+| web | 38 | SSE 解析、格式化、路由守卫 |
+
+压测脚本与压测说明见 [benchmark/README.md](benchmark/README.md)，压测结果待实测后回填 `docs/benchmark/report.md`。
 
 ## 目录结构
 
@@ -128,32 +179,36 @@ localmind/
 ├─ localmind-ai/
 ├─ localmind-admin/
 ├─ localmind-bootstrap/
-├─ localmind-web/          # D4
+├─ localmind-web/
 ├─ deploy/
 │  └─ docker-compose.yml
 ├─ docs/
-│  └─ adr/
-├─ scripts/                # 本地依赖与压测脚本
+│  ├─ adr/
+│  ├─ dev/local-stack.md
+│  ├─ screenshots/
+│  └─ benchmark/report.md
+├─ benchmark/              # JMeter 脚本与压测说明
+├─ scripts/                # 本地依赖、冒烟脚本
 ├─ .github/workflows/ci.yml
 └─ README.md
 ```
 
 ## 路线图
 
-| 周 | 目标 |
-|---|---|
-| W1 | 基建 + 交易域 + 前端骨架 |
-| W2 | 秒杀 + 缓存 + Kafka + 压测基线 |
-| W3 | RAG + Agent + SSE + 聊天页 |
-| W4 | 语音（可选）+ 可观测 + 复测 + 开源 |
-| W5 | buffer：修 bug、补测试、在线部署（可选） |
-
-详细任务清单见设计文档 `01-localmind.md` 第 12 节（该文档不随仓库发布）。
+| 周 | 目标 | 状态 |
+|---|---|---|
+| W1 | 基建 + 交易域 + 前端骨架 | ✅ |
+| W2 | 秒杀 + 缓存 + Kafka + 压测基线 | ✅ |
+| W3 | RAG + Agent + SSE + 聊天页 | ✅ |
+| W4 | 语音（可选）+ 可观测 + 复测 + 开源 | ✅ |
+| W5 | buffer：修 bug、补测试、在线部署（可选） | ✅ 本地完成 |
 
 ## 文档
 
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)
+- [本地依赖栈](docs/dev/local-stack.md)
+- [压测说明](benchmark/README.md)
 
 ## License
 

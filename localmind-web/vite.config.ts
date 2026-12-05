@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
@@ -18,5 +19,10 @@ export default defineConfig({
         changeOrigin: true
       }
     }
+  },
+  test: {
+    // 守卫用例需要 localStorage / document / AbortController，jsdom 一次给全。
+    environment: 'jsdom',
+    include: ['src/**/*.spec.ts']
   }
 })

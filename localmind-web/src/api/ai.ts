@@ -6,6 +6,7 @@
  * 兼容后端 Long 以 number / string 两种形式出现。
  */
 import { ApiError, getAccessToken, request } from './http'
+import { SseParser, type SseMessage } from '@/utils/sse'
 
 import type {
   ChatConversation,
@@ -333,48 +334,11 @@ async function readErrorMessage(response: Response): Promise<string> {
 }
 
 /**
- * 解析一个 SSE 事件块（不含结尾空行）：
- *
- * ```
- * event:delta
- * data:{"type":"delta","content":"你","conversationId":1}
- * ```
- *
- * `data:` 允许多行，按 SSE 规范用 `\n` 合并；`:` 开头为心跳注释，直接忽略。
- */
-function dispatchBlock(block: string, onEvent: (event: ChatEvent) => void): void {
-  const lines = block.split('\n')
-  let eventName = ''
-  const dataLines: string[] = []
-  for (const line of lines) {
-    if (line === '' || line.startsWith(':')) {
-      continue
-    }
-    const colon = line.indexOf(':')
-    const field = colon === -1 ? line : line.slice(0, colon)
-    let value = colon === -1 ? '' : line.slice(colon + 1)
-    if (value.startsWith(' ')) {
-      value = value.slice(1)
-    }
-    if (field === 'event') {
-      eventName = value.trim()
-    } else if (field === 'data') {
-      dataLines.push(value)
-    }
-  }
-  if (dataLines.length === 0) {
-    return
-  }
-  const event = parseChatEvent(dataLines.join('\n'), eventName)
-  if (event) {
-    onEvent(event)
-  }
-}
-
-/**
  * 发起一次流式提问，立即返回 `AbortController` 供「停止生成」调用。
  *
- * 事件流以 `done` / `error` 结束后服务端会关闭连接；本地中断不会触发 `onError`，
+ * <p>SSE 分帧交给 `@/utils/sse`，这里只负责把事件块的 `data` 归一化成 `ChatEvent`。
+ *
+ * <p>事件流以 `done` / `error` 结束后服务端会关闭连接；本地中断不会触发 `onError`，
  * 只会触发 `onComplete`。
  */
 export function chatStream(options: ChatStreamOptions): AbortController {
@@ -418,7 +382,15 @@ export function chatStream(options: ChatStreamOptions): AbortController {
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
-      let buffer = ''
+      const parser = new SseParser()
+      const emit = (messages: SseMessage[]): void => {
+        for (const message of messages) {
+          const event = parseChatEvent(message.data, message.event)
+          if (event) {
+            options.onEvent(event)
+          }
+        }
+      }
       let finished = false
       while (!finished) {
         const chunk = await reader.read()
@@ -426,20 +398,10 @@ export function chatStream(options: ChatStreamOptions): AbortController {
         if (!chunk.value) {
           continue
         }
-        buffer += decoder.decode(chunk.value, { stream: true })
-        buffer = buffer.replace(/\r\n/g, '\n')
-        let boundary = buffer.indexOf('\n\n')
-        while (boundary !== -1) {
-          const block = buffer.slice(0, boundary)
-          buffer = buffer.slice(boundary + 2)
-          dispatchBlock(block, options.onEvent)
-          boundary = buffer.indexOf('\n\n')
-        }
+        emit(parser.push(decoder.decode(chunk.value, { stream: true })))
       }
-      buffer += decoder.decode()
-      if (buffer.trim() !== '') {
-        dispatchBlock(buffer, options.onEvent)
-      }
+      emit(parser.push(decoder.decode()))
+      emit(parser.flush())
       // 正常读完流（含 done/error 事件后服务端关闭连接）都会走到这里；
       // 本地中断会在 reader 抛 AbortError 时进入 catch 分支，同样只回调 onComplete。
       options.onComplete?.()

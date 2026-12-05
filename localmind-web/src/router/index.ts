@@ -1,8 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
-import { ElMessage } from 'element-plus'
 
-import { useAuthStore } from '@/stores/auth'
+import { authGuard } from './guard'
 import type { UserRole } from '@/types/api'
 
 declare module 'vue-router' {
@@ -126,37 +125,8 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 })
 })
 
-router.beforeEach(async (to) => {
-  const auth = useAuthStore()
-  if (!to.meta.requiresAuth) {
-    return true
-  }
-  if (!auth.isAuthenticated) {
-    return {
-      name: 'login',
-      query: { redirect: to.fullPath }
-    }
-  }
-
-  const requiredRole = to.meta.requiresRole
-  if (!requiredRole) {
-    return true
-  }
-
-  // 用户资料只缓存在 localStorage，缺失时先补拉一次，避免把已登录用户误判为无权限。
-  if (!auth.user) {
-    try {
-      await auth.fetchMe(true)
-    } catch {
-      return { name: 'login', query: { redirect: to.fullPath } }
-    }
-  }
-  if (auth.user?.role !== requiredRole) {
-    ElMessage.warning('当前账号无权访问该页面')
-    return { name: 'shops' }
-  }
-  return true
-})
+// 守卫实现见 router/guard.ts：抽成独立函数是为了能脱离路由实例单测。
+router.beforeEach(authGuard)
 
 router.afterEach((to) => {
   document.title = to.meta.title ? `${to.meta.title} · LocalMind` : 'LocalMind 本地生活'

@@ -127,3 +127,18 @@ CREATE TABLE IF NOT EXISTS `order_item` (
     PRIMARY KEY (`id`),
     KEY `idx_order` (`order_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单明细';
+
+CREATE TABLE IF NOT EXISTS `outbox_event` (
+    `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `aggregate_type` VARCHAR(32)     NOT NULL COMMENT '聚合类型，如 ORDER',
+    `aggregate_id`   VARCHAR(64)     NOT NULL COMMENT '聚合 ID，如订单号',
+    `event_type`     VARCHAR(64)     NOT NULL COMMENT '事件类型，如 ORDER_CREATED',
+    `payload`        JSON            NOT NULL COMMENT '事件负载',
+    `status`         VARCHAR(16)     NOT NULL DEFAULT 'NEW' COMMENT 'NEW/SENT/FAILED',
+    `retry_count`    INT             NOT NULL DEFAULT 0 COMMENT '已重试次数',
+    `next_retry_at`  DATETIME        DEFAULT NULL COMMENT '下次可投递时间，NULL 表示立即可投递',
+    `created_at`     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_status_next` (`status`, `next_retry_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '事务性发件箱';

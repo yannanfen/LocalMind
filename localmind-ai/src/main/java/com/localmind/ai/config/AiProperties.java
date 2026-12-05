@@ -60,6 +60,11 @@ public class AiProperties {
     @NotNull
     private Retrieval retrieval = new Retrieval();
 
+    /** 联网检索兜底；默认关闭，关闭时不发起任何外部搜索请求。 */
+    @Valid
+    @NotNull
+    private WebSearch webSearch = new WebSearch();
+
     @Getter
     @Setter
     public static class Provider {
@@ -136,5 +141,16 @@ public class AiProperties {
         /** 检索整体超时，超时后降级为无 RAG 回答。 */
         @NotNull
         private Duration timeout = Duration.ofMillis(800);
+    }
+
+    @Getter
+    @Setter
+    public static class WebSearch {
+
+        /** 是否启用联网检索兜底，默认关闭。 */
+        private boolean enabled = false;
+
+        /** 联网检索服务地址，关闭时忽略。 */
+        private String endpoint = "";
     }
 }

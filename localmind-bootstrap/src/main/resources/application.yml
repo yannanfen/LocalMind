@@ -92,6 +92,8 @@ localmind:
       top-k: 5
       min-score: 0.65
       timeout: 800ms
+    web-search:
+      enabled: false
     kb:
       storage-dir: ${KB_STORAGE_DIR:data/kb}
 

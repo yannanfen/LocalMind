@@ -158,3 +158,32 @@ CREATE TABLE IF NOT EXISTS `payment` (
     UNIQUE KEY `uk_pay_no` (`pay_no`),
     UNIQUE KEY `uk_order_no` (`order_no`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '支付流水';
+
+CREATE TABLE IF NOT EXISTS `seckill_activity` (
+    `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `shop_id`       BIGINT UNSIGNED NOT NULL,
+    `product_id`    BIGINT UNSIGNED NOT NULL,
+    `seckill_price` DECIMAL(10, 2)  NOT NULL,
+    `stock`         INT             NOT NULL,
+    `start_at`      DATETIME        NOT NULL,
+    `end_at`        DATETIME        NOT NULL,
+    `status`        TINYINT         NOT NULL DEFAULT 1 COMMENT '0 offline 1 online 2 ended',
+    `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_start_status` (`start_at`, `status`),
+    KEY `idx_product` (`product_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'Seckill activity';
+
+CREATE TABLE IF NOT EXISTS `seckill_order` (
+    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `activity_id` BIGINT UNSIGNED NOT NULL,
+    `user_id`     BIGINT UNSIGNED NOT NULL,
+    `order_no`    VARCHAR(32)     NOT NULL,
+    `status`      VARCHAR(16)     NOT NULL DEFAULT 'CREATED' COMMENT 'CREATED/PAID/CANCELLED/FAILED',
+    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_activity_user` (`activity_id`, `user_id`),
+    KEY `idx_order_no` (`order_no`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'Seckill order';

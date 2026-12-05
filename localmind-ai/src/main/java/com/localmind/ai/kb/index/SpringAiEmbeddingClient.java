@@ -42,6 +42,9 @@ public class SpringAiEmbeddingClient implements EmbeddingClient {
     private final int dimensions;
     private final Sleeper sleeper;
 
+    /** 生产构造：未配置 key 时直接失败，避免请求打到 DNS/网关后长时间超时。 */
+    private boolean apiKeyConfigured = true;
+
     /**
      * 生产构造：批大小与向量维度取自 {@link AiProperties}。
      */
@@ -52,6 +55,8 @@ public class SpringAiEmbeddingClient implements EmbeddingClient {
                 DEFAULT_MAX_RETRIES,
                 properties.getEmbedding().getDimension() == null ? 1024 : properties.getEmbedding().getDimension(),
                 Thread::sleep);
+        String apiKey = properties.getEmbedding().getApiKey();
+        this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
     }
 
     /**
@@ -70,6 +75,10 @@ public class SpringAiEmbeddingClient implements EmbeddingClient {
     public List<float[]> embed(List<String> texts) {
         if (texts == null || texts.isEmpty()) {
             return List.of();
+        }
+        if (!apiKeyConfigured) {
+            throw new BizException(ErrorCode.INTERNAL,
+                    "未配置 Embedding API Key（SILICONFLOW_API_KEY），无法向量化");
         }
         for (String text : texts) {
             if (text == null) {

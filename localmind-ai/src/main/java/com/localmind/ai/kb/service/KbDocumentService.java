@@ -2,11 +2,13 @@ package com.localmind.ai.kb.service;
 
 import com.localmind.ai.kb.entity.KbDocument;
 import com.localmind.ai.kb.mapper.KbDocumentMapper;
+import com.localmind.ai.kb.pipeline.DocumentPipeline;
 import com.localmind.ai.kb.storage.KbFileStorage;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -69,9 +71,23 @@ public class KbDocumentService {
 
     private final KbFileStorage fileStorage;
 
+    /** 文档处理流水线；由 Spring 通过 setter 注入，未注入时（纯单测）上传后不触发解析。 */
+    private DocumentPipeline documentPipeline;
+
     public KbDocumentService(KbDocumentMapper documentMapper, KbFileStorage fileStorage) {
         this.documentMapper = documentMapper;
         this.fileStorage = fileStorage;
+    }
+
+    /**
+     * 注入文档处理流水线（AI-10 接入点）。
+     *
+     * <p>用 setter 而不是构造器参数，是为了保持 {@link #upload(Long, MultipartFile)} 的
+     * 既有 2 参构造器签名不变——既有调用方与测试都按 2 参构造。
+     */
+    @Autowired(required = false)
+    public void setDocumentPipeline(DocumentPipeline documentPipeline) {
+        this.documentPipeline = documentPipeline;
     }
 
     /**
@@ -137,6 +153,47 @@ public class KbDocumentService {
         log.info("知识库文档已上传：id={}, shopId={}, userId={}, size={}, type={}",
                 document.getId(), actualShopId, merchantUserId, stored.size(), extension);
         return DocumentResponse.from(document, stored.size(), contentType, merchantUserId);
+    }
+
+    /**
+     * 上传文档并立即触发异步处理（AI-10 接入点）。
+     *
+     * <p>与 {@link #upload(Long, MultipartFile)} 的唯一区别是上传成功后再调用
+     * {@link DocumentPipeline#processAsync(Long)}；{@code upload} 本身的行为完全不变，
+     * 需要「上传即解析」的调用方使用本方法。
+     *
+     * @param merchantUserId 当前登录用户 ID，不能为空
+     * @param file           上传文件
+     * @return 新文档信息（状态为 PENDING，处理在后台线程继续）
+     */
+    public DocumentResponse uploadAndProcess(Long merchantUserId, MultipartFile file) {
+        return uploadAndProcess(merchantUserId, null, file, null, null);
+    }
+
+    /**
+     * 上传文档并立即触发异步处理。
+     *
+     * @param merchantUserId 当前登录用户 ID，不能为空
+     * @param shopId         店铺 ID，为空表示未绑定店铺（落库为 0）
+     * @param file           上传文件
+     * @param title          标题，为空时取原始文件名（不含扩展名）
+     * @param docType        文档类型，为空时取 {@link #DEFAULT_DOC_TYPE}
+     * @return 新文档信息（状态为 PENDING，处理在后台线程继续）
+     */
+    public DocumentResponse uploadAndProcess(Long merchantUserId, Long shopId, MultipartFile file,
+                                             String title, String docType) {
+        DocumentResponse response = upload(merchantUserId, shopId, file, title, docType);
+        dispatchProcessing(response.id());
+        return response;
+    }
+
+    /** 投递异步处理；流水线未注入（非 Spring 环境的单测）时跳过，避免空指针。 */
+    private void dispatchProcessing(Long documentId) {
+        if (documentPipeline == null) {
+            log.warn("未注入 DocumentPipeline，文档仅上传不解析：id={}", documentId);
+            return;
+        }
+        documentPipeline.processAsync(documentId);
     }
 
     /** 文件非空、扩展名白名单、大小上限。 */

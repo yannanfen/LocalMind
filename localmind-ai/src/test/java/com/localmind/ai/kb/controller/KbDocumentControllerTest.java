@@ -39,7 +39,7 @@ class KbDocumentControllerTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "faq.txt", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
         DocumentResponse response = response(42L, "faq");
-        when(documentService.upload(USER_ID, null, file, null, null)).thenReturn(response);
+        when(documentService.uploadAndProcess(USER_ID, null, file, null, null)).thenReturn(response);
 
         try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
             mocked.when(SecurityUtils::currentUserId).thenReturn(USER_ID);
@@ -49,7 +49,7 @@ class KbDocumentControllerTest {
             assertThat(result.getCode()).isZero();
             assertThat(result.getData()).isEqualTo(response);
         }
-        verify(documentService).upload(USER_ID, null, file, null, null);
+        verify(documentService).uploadAndProcess(USER_ID, null, file, null, null);
     }
 
     @Test
@@ -57,7 +57,7 @@ class KbDocumentControllerTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "policy.pdf", "application/pdf", new byte[]{1, 2, 3});
         DocumentResponse response = response(43L, "POLICY");
-        when(documentService.upload(USER_ID, 9L, file, "店铺政策", "policy")).thenReturn(response);
+        when(documentService.uploadAndProcess(USER_ID, 9L, file, "店铺政策", "policy")).thenReturn(response);
 
         try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
             mocked.when(SecurityUtils::currentUserId).thenReturn(USER_ID);
@@ -66,7 +66,7 @@ class KbDocumentControllerTest {
 
             assertThat(result.getData()).isEqualTo(response);
         }
-        verify(documentService).upload(USER_ID, 9L, file, "店铺政策", "policy");
+        verify(documentService).uploadAndProcess(USER_ID, 9L, file, "店铺政策", "policy");
     }
 
     private static DocumentResponse response(Long id, String title) {

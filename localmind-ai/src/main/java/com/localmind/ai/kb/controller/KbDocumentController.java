@@ -41,6 +41,6 @@ public class KbDocumentController {
                                                 @RequestParam(value = "title", required = false) String title,
                                                 @RequestParam(value = "shopId", required = false) Long shopId,
                                                 @RequestParam(value = "docType", required = false) String docType) {
-        return ApiResponse.ok(documentService.upload(SecurityUtils.currentUserId(), shopId, file, title, docType));
+        return ApiResponse.ok(documentService.uploadAndProcess(SecurityUtils.currentUserId(), shopId, file, title, docType));
     }
 }

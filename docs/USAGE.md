@@ -187,6 +187,97 @@ curl.exe -s -X POST http://127.0.0.1:18080/api/v1/seckill/activities/1/orders `
 
 ---
 
+## 4.6 端到端使用案例
+
+> 以下命令默认已按 §4.2 拿到 `$TOKEN`；全部在 **仓库根 / PowerShell** 执行。
+> 需要中文返回值时，把 `curl.exe` 输出重定向到文件再用 UTF-8 打开，避免终端乱码。
+
+### 案例 1：用户点单 → 下单 → 取消回补
+
+```powershell
+# 1) 浏览店铺与商品
+curl.exe -s "http://127.0.0.1:18080/api/v1/shops?page=1&size=10"
+curl.exe -s "http://127.0.0.1:18080/api/v1/shops/1/products"
+
+# 2) 下单（商品 1，数量 1）
+$order = '{"shopId":1,"items":[{"productId":1,"quantity":1}]}'
+Set-Content .\order.json $order -Encoding ascii
+$resp = curl.exe -s -X POST http://127.0.0.1:18080/api/v1/orders -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" --data-binary "@.\order.json"
+$resp
+$orderNo = ($resp | ConvertFrom-Json).data.orderNo
+
+# 3) 查详情 + 取消
+curl.exe -s "http://127.0.0.1:18080/api/v1/orders/$orderNo" -H "Authorization: Bearer $TOKEN"
+curl.exe -s -X POST "http://127.0.0.1:18080/api/v1/orders/$orderNo/cancel" -H "Authorization: Bearer $TOKEN"
+```
+
+预期：下单 `code=0`；取消后 `status=CANCELLED`，商品库存回补，`order:expire` ZSet 中该单被移除。
+
+### 案例 2：秒杀（Redis Lua + Kafka 异步落单）
+
+前置：Redis 6379、Kafka 9092 已启动（§2.2/§2.3），且有进行中的活动（无则用商家账号建一个）。
+
+```powershell
+# 1) 活动列表
+curl.exe -s "http://127.0.0.1:18080/api/v1/seckill/activities?shopId=1"
+
+# 2) 抢购（返回 QUEUED 表示进入队列）
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/seckill/activities/1/orders -H "Authorization: Bearer $TOKEN"
+
+# 3) 等 1~2 秒后查订单
+Start-Sleep -Seconds 2
+curl.exe -s "http://127.0.0.1:18080/api/v1/orders?page=1&size=5" -H "Authorization: Bearer $TOKEN"
+```
+
+预期：首次 `data.status=QUEUED`；重复抢 `40900 请勿重复抢购`；库存耗尽 `已售罄`；下单成功后订单金额为秒杀价。
+
+### 案例 3：AI 店小二（知识库 → 对话 → 预约确认）
+
+前置：`DEEPSEEK_API_KEY`（对话）与 `SILICONFLOW_API_KEY`（Embedding）已配置；否则对话返回 `refusal`。
+
+```powershell
+# 0) 商家凭证
+$mlogin = '{"phone":"13900000001","password":"Merchant@123"}'
+Set-Content .\mlogin.json $mlogin -Encoding ascii
+
+# 1) 商家上传知识库文档（需要商家 token）
+$m = (& curl.exe -s -X POST http://127.0.0.1:18080/api/v1/auth/login -H "Content-Type: application/json" --data-binary "@.\mlogin.json" | ConvertFrom-Json).data.accessToken
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/merchant/kb/documents -H "Authorization: Bearer $m" -F "file=@.\menu.md;type=text/markdown"
+
+# 2) 用户提问（SSE 流式）
+$chat = '{"conversationId":null,"shopId":1,"question":"有什么招牌菜？"}' 
+Set-Content .\chat.json $chat -Encoding ascii
+curl.exe -N -X POST http://127.0.0.1:18080/api/v1/ai/chat -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" --data-binary "@.\chat.json"
+
+# 3) 预约类请求会返回 pendingAction id，确认后才写库
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/ai/actions/<actionId>/confirm -H "Authorization: Bearer $TOKEN"
+```
+
+预期：事件流依次 `event:meta`/`event:delta`/`event:done`；有知识命中时正文含 `[1]`；无证据时 `event:refusal`；确认接口返回 `{bookingId,status}`。
+
+### 案例 4：商家上架 + 管理员审核
+
+```powershell
+# 0) 商家/管理员凭证
+$mlogin = '{"phone":"13900000001","password":"Merchant@123"}'
+$alogin = '{"phone":"13800000000","password":"Admin@123"}'
+Set-Content .\mlogin.json $mlogin -Encoding ascii
+Set-Content .\alogin.json $alogin -Encoding ascii
+
+# 1) 商家新建商品（店铺 1）
+$p = '{"name":"新品套餐","description":"演示商品","price":19.90,"stock":100}'
+Set-Content .\product.json $p -Encoding ascii
+$m = (& curl.exe -s -X POST http://127.0.0.1:18080/api/v1/auth/login -H "Content-Type: application/json" --data-binary "@.\mlogin.json" | ConvertFrom-Json).data.accessToken
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/merchant/shops/1/products -H "Content-Type: application/json" -H "Authorization: Bearer $m" --data-binary "@.\product.json"
+
+# 2) 管理员查看商家并审核
+$a = (& curl.exe -s -X POST http://127.0.0.1:18080/api/v1/auth/login -H "Content-Type: application/json" --data-binary "@.\alogin.json" | ConvertFrom-Json).data.accessToken
+curl.exe -s "http://127.0.0.1:18080/api/v1/admin/merchants?page=1&size=10" -H "Authorization: Bearer $a"
+curl.exe -s -X POST http://127.0.0.1:18080/api/v1/admin/merchants/1/approve -H "Authorization: Bearer $a"
+```
+
+预期：商品创建 `code=0`（默认上架）；审核通过后该商家 `user.role=MERCHANT`，可发布店铺/商品/券/秒杀。
+
 ## 5. 测试与质量门禁
 
 ### 5.1 后端全量

@@ -5,6 +5,8 @@ import com.localmind.common.exception.ErrorCode;
 import com.localmind.trade.seckill.dto.SeckillGrabResult;
 import com.localmind.trade.seckill.entity.SeckillActivity;
 import com.localmind.trade.seckill.job.SeckillPreheatJob;
+import com.localmind.trade.seckill.mq.SeckillOrderMessage;
+import com.localmind.trade.seckill.mq.SeckillOrderProducer;
 import com.localmind.trade.seckill.support.SeckillStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,9 +22,14 @@ import java.util.List;
 /**
  * 秒杀抢购入口：活动校验 → 临时入口限流 → Redis Lua 原子扣减。
  *
- * <p>本类只负责“受理”：扣减成功后返回 {@code QUEUED}，订单由后续 Kafka 消费者
- * （TR-35）异步落库。库存与用户集合由 {@link SeckillPreheatJob} 预热，key 前缀直接
- * 复用该任务的常量，避免两处拼写漂移。
+ * <p>本类只负责“受理”：扣减成功后经 {@link SeckillOrderProducer} 投递排队消息再返回
+ * {@code QUEUED}，订单由 Kafka 消费者异步落库（{@link SeckillOrderService}）。库存与用户集合由
+ * {@link SeckillPreheatJob} 预热，key 前缀直接复用该任务的常量，避免两处拼写漂移。
+ *
+ * <p><b>投递必须在返回之前完成</b>：若先返回再异步发送，发送失败时用户已拿到 {@code QUEUED}
+ * 却永远等不到订单，且 Redis 库存已被扣掉。因此这里同步发送，失败即抛 {@code INTERNAL}，
+ * 让用户重试；已扣减的 Redis 库存与用户标记由补偿任务（TR-36）回滚，本类不做补偿——
+ * 否则会和消费者的失败处理重复回补。
  *
  * <p>入口限流是临时实现（{@code INCR + EXPIRE}），TR-42 会替换为统一的
  * {@code @RateLimit} 令牌桶切面。
@@ -61,12 +68,15 @@ public class SeckillGrabService {
 
     private final SeckillService seckillService;
     private final RedisTemplate<String, String> redisTemplate;
+    private final SeckillOrderProducer seckillOrderProducer;
     private final DefaultRedisScript<Long> grabScript;
 
     public SeckillGrabService(SeckillService seckillService,
-                              RedisTemplate<String, String> redisTemplate) {
+                              RedisTemplate<String, String> redisTemplate,
+                              SeckillOrderProducer seckillOrderProducer) {
         this.seckillService = seckillService;
         this.redisTemplate = redisTemplate;
+        this.seckillOrderProducer = seckillOrderProducer;
         this.grabScript = new DefaultRedisScript<>();
         this.grabScript.setLocation(new ClassPathResource("lua/seckill_grab.lua"));
         this.grabScript.setResultType(Long.class);
@@ -97,7 +107,11 @@ public class SeckillGrabService {
                 throw new BizException(ErrorCode.INTERNAL, MSG_BUSY);
             }
             return switch (code.intValue()) {
-                case 1 -> new SeckillGrabResult(activityId, STATUS_QUEUED);
+                case 1 -> {
+                    // Lua 已扣减库存并记录用户，投递失败会抛 INTERNAL（补偿见类注释与 TR-36）
+                    seckillOrderProducer.send(new SeckillOrderMessage(activityId, userId));
+                    yield new SeckillGrabResult(activityId, STATUS_QUEUED);
+                }
                 case -1 -> throw new BizException(ErrorCode.CONFLICT, MSG_SOLD_OUT);
                 case -2 -> throw new BizException(ErrorCode.CONFLICT, MSG_DUPLICATED);
                 case -3 -> throw new BizException(ErrorCode.CONFLICT, MSG_NOT_AVAILABLE);

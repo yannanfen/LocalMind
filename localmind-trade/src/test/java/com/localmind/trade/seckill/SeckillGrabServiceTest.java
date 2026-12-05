@@ -4,6 +4,8 @@ import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
 import com.localmind.trade.seckill.dto.SeckillGrabResult;
 import com.localmind.trade.seckill.entity.SeckillActivity;
+import com.localmind.trade.seckill.mq.SeckillOrderMessage;
+import com.localmind.trade.seckill.mq.SeckillOrderProducer;
 import com.localmind.trade.seckill.service.SeckillGrabService;
 import com.localmind.trade.seckill.service.SeckillService;
 import com.localmind.trade.seckill.support.SeckillStatus;
@@ -28,13 +30,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * TR-34：抢购入口校验、临时入口限流与 Lua 原子扣减返回码。
+ * TR-34/TR-35：抢购入口校验、临时入口限流、Lua 原子扣减返回码与排队消息投递。
  */
 @ExtendWith(MockitoExtension.class)
 class SeckillGrabServiceTest {
@@ -53,6 +56,9 @@ class SeckillGrabServiceTest {
 
     @Mock
     private ValueOperations<String, String> valueOperations;
+
+    @Mock
+    private SeckillOrderProducer seckillOrderProducer;
 
     @InjectMocks
     private SeckillGrabService seckillGrabService;
@@ -75,6 +81,8 @@ class SeckillGrabServiceTest {
         // KEYS[1]=库存、KEYS[2]=用户集合，顺序与 Lua 脚本一致
         verify(redisTemplate).execute(ArgumentMatchers.<RedisScript<Long>>any(),
                 eq(List.of(STOCK_KEY, USERS_KEY)), eq(String.valueOf(USER_ID)));
+        // 返回 QUEUED 之前必须已把 (activityId, userId) 投递给 Kafka
+        verify(seckillOrderProducer).send(new SeckillOrderMessage(ACTIVITY_ID, USER_ID));
     }
 
     @Test
@@ -113,6 +121,37 @@ class SeckillGrabServiceTest {
                 .isInstanceOfSatisfying(BizException.class, ex -> {
                     assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.CONFLICT);
                     assertThat(ex.getMessage()).isEqualTo("活动未开始或已结束");
+                });
+    }
+
+    /* ---------------- 排队消息投递 ---------------- */
+
+    @Test
+    void grabShouldNotSendQueuedMessageWhenSoldOut() {
+        givenAvailableActivity();
+        givenRequestCount(1L);
+        givenScriptResult(-1L);
+
+        assertThatThrownBy(() -> seckillGrabService.grab(ACTIVITY_ID, USER_ID))
+                .isInstanceOf(BizException.class);
+
+        // 没抢到就不该有排队消息，否则消费者会凭空造出一单
+        verifyNoInteractions(seckillOrderProducer);
+    }
+
+    @Test
+    void grabShouldPropagateInternalWhenEnqueueFails() {
+        givenAvailableActivity();
+        givenRequestCount(1L);
+        givenScriptResult(1L);
+        doThrow(new BizException(ErrorCode.INTERNAL, "抢购排队失败，请稍后重试"))
+                .when(seckillOrderProducer).send(new SeckillOrderMessage(ACTIVITY_ID, USER_ID));
+
+        // 入队失败不能返回 QUEUED：用户看到受理成功却永远等不到订单
+        assertThatThrownBy(() -> seckillGrabService.grab(ACTIVITY_ID, USER_ID))
+                .isInstanceOfSatisfying(BizException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INTERNAL);
+                    assertThat(ex.getMessage()).isEqualTo("抢购排队失败，请稍后重试");
                 });
     }
 

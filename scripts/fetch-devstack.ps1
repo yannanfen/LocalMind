@@ -40,7 +40,7 @@ foreach ($item in $items) {
         continue
     }
     Write-Host ('[get ] {0}' -f $item.Name)
-    & $curl.Source -L --fail --retry 3 --retry-delay 2 --connect-timeout 20 -o $out $item.Url
+    & $curl.Source -L --fail --ssl-no-revoke --retry 3 --retry-delay 2 --connect-timeout 20 -o $out $item.Url
     if ($LASTEXITCODE -ne 0) { throw "download failed: $($item.Name)" }
     $len = (Get-Item $out).Length
     if ($len -lt ($item.MinMB * 1MB)) { throw "download too small: $($item.Name) ($len bytes)" }

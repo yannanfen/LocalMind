@@ -25,6 +25,9 @@ public class AiUsage extends BaseEntity {
 
     private Integer completionTokens;
 
+    /** 端到端耗时，毫秒。 */
+    private Integer latencyMs;
+
     /** 预估费用，单位元。 */
     private BigDecimal cost;
 }

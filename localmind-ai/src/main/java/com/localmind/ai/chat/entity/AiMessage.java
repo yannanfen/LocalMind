@@ -25,4 +25,10 @@ public class AiMessage extends BaseEntity {
 
     /** 端到端耗时，毫秒。 */
     private Integer latencyMs;
+
+    /** 回答引用 JSON，仅 assistant 消息使用，结构为 {@code List<Citation>}。 */
+    private String citations;
+
+    /** 用户反馈：1 赞、-1 踩、null 表示未评价。 */
+    private Integer feedback;
 }

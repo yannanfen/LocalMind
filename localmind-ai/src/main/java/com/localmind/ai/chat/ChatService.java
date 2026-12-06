@@ -140,7 +140,17 @@ public class ChatService {
             return Flux.error(e);
         }
         if (retrieval.refused()) {
-            return refusal(conversation, question, retrieval);
+            List<Object> tools = resolveTools(conversation);
+            if (tools.isEmpty()) {
+                return refusal(conversation, question, retrieval);
+            }
+            // 知识库无证据但存在工具时走工具通道：模型只能查实时数据，查不到就拒答。
+            try {
+                budgetService.ensureBudget();
+            } catch (BizException e) {
+                return Flux.error(e);
+            }
+            return streamToolAnswer(conversation, question, tools);
         }
         // 只有真正要调用 LLM 的分支才检查预算；拒答不消耗 token，也不受预算拦截。
         try {
@@ -187,6 +197,45 @@ public class ChatService {
 
     private Flux<ChatEvent> streamAnswer(AiConversation conversation, String question,
                                          RetrievalResult retrieval) {
+        String systemPrompt = promptBuilder.systemPrompt();
+        String userPrompt = buildUserPrompt(conversation.getId(), question, retrieval);
+        return streamModel(conversation, question, systemPrompt, userPrompt, retrieval.citations());
+    }
+
+    /**
+     * 工具通道：知识库没有证据时，允许模型只通过工具回答实时问题。
+     *
+     * <p>与 RAG 通道共用落库与预算逻辑；引用为空，提示词明确要求「工具给不出答案
+     * 就拒答、不得编造」，避免模型把知识库缺失当成自由发挥的许可。
+     *
+     * @param conversation 会话
+     * @param question     用户问题
+     * @param tools        已装配的工具
+     * @return 事件流
+     */
+    private Flux<ChatEvent> streamToolAnswer(AiConversation conversation, String question,
+                                             List<Object> tools) {
+        String base = promptBuilder.systemPrompt();
+        String refusalText = answerGuard == null ? AnswerGuard.REFUSAL_MESSAGE : answerGuard.refusalMessage();
+        String systemPrompt = (base == null ? "" : base)
+                + "\n当前知识库没有与该问题直接相关的资料。你只能通过工具查询实时数据；"
+                + "如果工具无法给出答案，直接回复：" + refusalText + "。不要编造任何事实。";
+        RetrievalResult empty = new RetrievalResult(List.of(), List.of(), true,
+                AnswerGuard.REASON_NO_EVIDENCE);
+        String userPrompt = buildUserPrompt(conversation.getId(), question, empty);
+        return streamModel(conversation, question, systemPrompt, userPrompt, List.of(), tools);
+    }
+
+    private Flux<ChatEvent> streamModel(AiConversation conversation, String question,
+                                        String systemPrompt, String userPrompt,
+                                        List<Citation> citations) {
+        return streamModel(conversation, question, systemPrompt, userPrompt, citations,
+                resolveTools(conversation));
+    }
+
+    private Flux<ChatEvent> streamModel(AiConversation conversation, String question,
+                                        String systemPrompt, String userPrompt,
+                                        List<Citation> citations, List<Object> tools) {
         Long conversationId = conversation.getId();
         try {
             persistenceService.saveUserMessage(conversationId, question);
@@ -194,11 +243,7 @@ public class ChatService {
             log.error("用户消息落库失败, conversationId={}", conversationId, e);
             return Flux.error(e);
         }
-        String systemPrompt = promptBuilder.systemPrompt();
-        String userPrompt = buildUserPrompt(conversationId, question, retrieval);
         String promptForEstimate = (systemPrompt == null ? "" : systemPrompt) + "\n" + userPrompt;
-        List<Citation> citations = retrieval.citations();
-        List<Object> tools = resolveTools(conversation);
         long startedAt = System.nanoTime();
         AtomicBoolean firstToken = new AtomicBoolean(false);
         AtomicReference<StringBuilder> buffer = new AtomicReference<>(new StringBuilder());

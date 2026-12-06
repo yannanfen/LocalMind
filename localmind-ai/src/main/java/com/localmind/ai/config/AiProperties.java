@@ -126,6 +126,15 @@ public class AiProperties {
         /** 单次回答最大生成 token，默认 1024。 */
         @Min(1)
         private Integer maxTokens = 1024;
+
+        /**
+         * 单次对话的连接/读取超时，默认 60s（VR-11）。
+         *
+         * <p>覆盖建连、等待首字节以及相邻流式片段之间的等待；超过该值即按
+         * “AI 响应超时”失败，流式请求仅在尚未发出任何片段时才允许重试一次。
+         */
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(60);
     }
 
     /**

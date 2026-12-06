@@ -10,7 +10,12 @@ import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
 
 /**
  * 对话模型客户端配置（AI-25）。
@@ -48,6 +53,18 @@ public class ChatClientConfig {
     private static final Logger log = LoggerFactory.getLogger(ChatClientConfig.class);
 
     /**
+     * 使用 JDK 系统 DNS 的 WebClient。
+     *
+     * <p>Reactor Netty 默认走自带的 DNS 解析器；在部分 Windows 网络上，内网 DNS
+     * 对 A/AAAA 查询会 5 秒超时（而系统解析与 curl 正常），导致真实对话只能报
+     * “AI 服务暂时不可用”。这里改用 {@link JdkClientHttpConnector}，由 JDK
+     * {@link HttpClient} 走系统解析，并显式设置 10 秒建连超时，避免 TCP 阶段无限等待。
+     */
+    private static final WebClient.Builder WEB_CLIENT_WITH_SYSTEM_DNS = WebClient.builder()
+            .clientConnector(new JdkClientHttpConnector(
+                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()));
+
+    /**
      * 构造 DeepSeek 对话模型。
      *
      * @param properties AI 域配置，{@code provider} 为空时全部使用兜底值
@@ -74,6 +91,7 @@ public class ChatClientConfig {
         OpenAiApi openAiApi = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
+                .webClientBuilder(WEB_CLIENT_WITH_SYSTEM_DNS)
                 .build();
         Double temperature = chat == null || chat.getTemperature() == null
                 ? 0.3 : chat.getTemperature();

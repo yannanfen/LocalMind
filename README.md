@@ -118,7 +118,7 @@ flowchart LR
 cp .env.example .env
 docker compose -f deploy/docker-compose.yml up -d
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
 ```
 
 ### 方式二：Windows 便携栈（无 Docker）
@@ -129,7 +129,7 @@ Redis 6379、Kafka 9092 由 `scripts/` 下的脚本与本机二进制启动：
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-0.1.0-SNAPSHOT.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
@@ -228,6 +228,7 @@ localmind/
 ## 文档
 
 - [使用文档（命令 + 执行位置）](docs/USAGE.md)
+- [优化路线（v1.1–v1.4）](docs/OPTIMIZATION.md)
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)
 - [本地依赖栈](docs/dev/local-stack.md)

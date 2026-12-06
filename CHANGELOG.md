@@ -1,25 +1,38 @@
 # Changelog
 
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.0.0] - 2026-12-06
+
+首个可运行、可演示、可压测的完整版本；126/126 任务完成，后端 495 测试、前端 38 测试全绿。
 
 ### Added
 
-- 时间线（2026.12 – 2027.01）：账号、商家、店铺、商品域与 JWT + RBAC 鉴权。
-- `localmind-common`：`ApiResponse` 带 traceId、`PageResult`、`TraceFilter`/`TraceContext`、
-  `BaseEntity` + 审计字段自动填充、JWT 签发校验与认证过滤器、统一 401/403 JSON。
-- `localmind-trade`：注册/登录/刷新、商家入驻与审核、店铺与商品 CRUD（乐观锁）、
-  状态常量与归属校验。
-- `localmind-admin`：商家审核接口（`/api/v1/admin/merchants`）。
-- `db/schema.sql` 与幂等种子数据（admin/商家/用户/店铺/商品）。
-- 本地便携栈：`scripts/dev-up.ps1`、`scripts/dev-down.ps1`、`docs/dev/local-stack.md`，
-  复用本机 MySQL 8.0 二进制在 3307 起独立实例。
-- Swagger UI（springdoc 2.8.13）与 CORS 配置。
+- **交易域**：优惠券模板/领取/使用/释放/过期；订单创建（库存、券、金额、Outbox、延迟队列）、
+  详情/列表/取消/超时关单；Mock 支付（HMAC 校验、幂等回调）；秒杀活动、Lua 原子抢购、
+  Kafka 异步落单、补偿/死信/对账；多级缓存、布隆过滤器、限流、幂等、Outbox 发布与交易 Facade。
+- **AI 域**：知识库上传/解析/父子分块/Embedding/索引；BM25 + KNN + RRF 混合检索；
+  引用与拒答（`NO_EVIDENCE`/`LOW_CONFIDENCE`）；SSE 流式对话、会话与消息持久化、点踩反馈；
+  Agent 四工具（订单/券/推荐/预约）与写操作二次确认、工具审计；语音 WebSocket 骨架；
+  评测集 50 题与 Runner；AI 用量、TTFT、工具调用指标。
+- **管理端**：经营看板、AI 用量、审计日志、商家审核（带前后快照）。
+- **前端**：Vue 3 + Vite + TS 严格模式；C 端首页/店铺/商品/购物车/下单/秒杀/订单/AI 助手；
+  商家中心（商品/营销/知识库/看板）；管理后台；Vitest 单测。
+- **工程**：便携依赖栈脚本（MySQL 3307 / Redis 6379 / Kafka 9092）、一键冒烟脚本、
+  JMeter 压测脚本与实测报告、6 张界面截图、使用文档（含执行位置）、优化路线文档。
+- **测试**：后端 495（含券/订单真实 MySQL + Redis 集成测试）、前端 38；ArchUnit 架构约束。
 
 ### Changed
 
-- 快速开始拆分为 Docker Compose 与 Windows 便携栈两种方式。
+- 默认端口统一为 **18080**（原 8080），前端 Vite 代理同步。
+- 版本号由 `0.1.0-SNAPSHOT` 升为 `1.0.0`，jar 名同步为 `localmind-bootstrap-1.0.0.jar`。
+
+### Fixed
+
+- 券并发领取重复插入唯一键、订单取消与支付竞态、重复回调、超时关单重复取消等边界。
+- 修复 Get-Content 默认 ANSI 导致的源码中文损坏、JMX 中文字符串导致的 XML 非法、
+  Kafka 容器内 topic 工具路径等环境问题。
 
 ## [0.1.0] - 2026-12-05
 

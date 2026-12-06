@@ -6,7 +6,7 @@
 
 > 仓库地址：https://github.com/yannanfen/LocalMind
 
-**当前版本：v1.1.0**（可复现与安全：Flyway 自动建库、Docker Compose 一键起全栈、JWT 无默认密钥、语音 WS 握手鉴权）
+**当前版本：v1.2.0**（AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
 
 ## 项目状态
 
@@ -145,7 +145,7 @@ Redis 6379、Kafka 9092 由 `scripts/` 下的脚本与本机二进制启动：
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.1.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
@@ -193,6 +193,14 @@ Swagger UI：<http://localhost:18080/swagger-ui.html>
 - `SPRING_PROFILES_DEFAULT=dev`：不显式指定 profile 时按 dev 启动；生产请显式 `--spring.profiles.active=prod`。
 - 语音 WebSocket `/ws/voice` 握手要求 `?token=<accessToken>` 或 `Authorization: Bearer <accessToken>`，无 token / 坏 token 返回 401，不再信任客户端自报 `userId`。
 - `.env.example` 提供本地变量样例，复制为 `.env` 后使用；`.env` 不入库。
+
+### AI 真实链路（v1.2）
+
+- **对话**：`DEEPSEEK_API_KEY`（必填才可真实对话）、`DEEPSEEK_BASE_URL`（默认 `https://api.deepseek.com`）、`DEEPSEEK_MODEL`（默认 `deepseek-chat`）。
+- **知识库向量**：v1.2 默认 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`（确定性哈希，无外网依赖，用于联调）；生产切 `openai`（SiliconFlow `BAAI/bge-m3`）并配置 `SILICONFLOW_API_KEY`。
+- **预算**：`localmind.ai.budget.limit`（默认 900,000 tokens）对每次真实对话累计 `ai_usage.total_tokens`；达到 800k 打 WARN，达到上限返回 `429 AI 预算已用尽，请稍后再试`。查看进度：`scripts/ai-usage.ps1`。
+- **双通道**：知识库有证据时走 RAG（带 `[n]` 引用）；无证据但涉及订单/优惠券/预约等实时数据时，模型调用工具（`queryOrder` / `listUserCoupons` / `recommendProducts` / `createBooking`），工具无结果再拒答。
+- **评测基线**（2026-12-06，真实 API）：10 题 10/10 通过，平均 804 ms，10 题消耗 13,489 tokens；累计 51,350 / 900,000。详见 `docs/tasks/ai-eval-v1.2.md`。
 
 ## 测试
 

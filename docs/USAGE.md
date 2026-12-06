@@ -80,7 +80,7 @@ java -Xmx512M -Dlog4j.configuration=file:config\log4j.properties -cp "libs/*" ka
 
 ```powershell
 mvn -B -ntp -DskipTests package
-java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.1.0.jar --server.port=18080
+java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar --server.port=18080
 ```
 
 启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
@@ -278,6 +278,35 @@ curl.exe -s -X POST http://127.0.0.1:18080/api/v1/admin/merchants/1/approve -H "
 
 预期：商品创建 `code=0`（默认上架）；审核通过后该商家 `user.role=MERCHANT`，可发布店铺/商品/券/秒杀。
 
+## 4.7 真实 AI 与预算（v1.2）
+
+【执行位置】仓库根目录 `localmind\`，PowerShell 5.1。
+
+```powershell
+# 1) 注入 Key（只对当前进程有效；不要把 Key 写进任何文件）
+$env:DEEPSEEK_API_KEY = "<你的 DeepSeek Key>"
+$env:VECTOR_STORE = "memory"
+$env:LOCALMIND_AI_EMBEDDING_PROVIDER = "hash"
+
+# 2) 重启后端
+Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force
+java -jar localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar --server.port=18080
+
+# 3) 一条命令验证真实 SSE（登录 + 提问 + 统计首 token/事件数）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ai-chat-smoke.ps1
+
+# 4) 看预算用量（Redis 优先，DB 兜底）
+.\scripts\ai-usage.ps1
+```
+
+预期：
+
+- `ai-chat-smoke.ps1` 输出 `first token: ... ms`、`events: N, done: True`，最后 `OK: SSE stream completed`。
+- `ai-usage.ps1` 显示 `used / limit`，默认上限 900,000 tokens；达到 800k 打 WARN，达到上限后对话返回 `429 AI 预算已用尽，请稍后再试`。
+- 知识库问答先上传文档（见 §4.4 或案例 3），否则只能走工具/拒答。
+
+> 为什么不直接配 `application.yml`：Key 属于敏感信息，本项目只从环境变量读取；`application-dev.yml` 只放开发用 JWT 密钥与数据库密码。
+
 ## 5. 测试与质量门禁
 
 ### 5.1 后端全量
@@ -365,7 +394,7 @@ Get-NetTCPConnection -LocalPort 9092 -State Listen | ForEach-Object { Stop-Proce
 mvn -B -ntp -DskipTests clean package
 ```
 
-产物：`localmind-bootstrap\target\localmind-bootstrap-1.1.0.jar`。
+产物：`localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar`。
 
 推送到 GitHub：
 

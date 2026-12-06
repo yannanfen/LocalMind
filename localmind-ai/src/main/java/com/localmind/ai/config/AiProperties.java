@@ -41,6 +41,16 @@ public class AiProperties {
     @NotNull
     private Provider provider = new Provider();
 
+    /** 对话参数（模型、温度、单次最大生成 token）。 */
+    @Valid
+    @NotNull
+    private Chat chat = new Chat();
+
+    /** Token 预算（真实 API 用量口径）。 */
+    @Valid
+    @NotNull
+    private Budget budget = new Budget();
+
     /** 向量化模型，默认 SiliconFlow 的 bge-m3。 */
     @Valid
     @NotNull
@@ -94,6 +104,62 @@ public class AiProperties {
         private Duration timeout = Duration.ofSeconds(30);
     }
 
+    /**
+     * 对话采样参数。
+     *
+     * <p>与 {@code provider} 分开：{@code provider} 描述“连哪个服务”，
+     * 本类描述“怎么生成”，便于单独覆盖温度与最大 token。
+     */
+    @Getter
+    @Setter
+    public static class Chat {
+
+        /** 对话模型名，默认 DeepSeek。 */
+        @NotBlank
+        private String model = "deepseek-chat";
+
+        /** 采样温度，0 最确定、1 最随机；默认 0.3。 */
+        @DecimalMin("0.0")
+        @DecimalMax("2.0")
+        private Double temperature = 0.3;
+
+        /** 单次回答最大生成 token，默认 1024。 */
+        @Min(1)
+        private Integer maxTokens = 1024;
+
+        /**
+         * 单次对话的连接/读取超时，默认 60s（VR-11）。
+         *
+         * <p>覆盖建连、等待首字节以及相邻流式片段之间的等待；超过该值即按
+         * “AI 响应超时”失败，流式请求仅在尚未发出任何片段时才允许重试一次。
+         */
+        @NotNull
+        private Duration timeout = Duration.ofSeconds(60);
+    }
+
+    /**
+     * Token 预算配置，口径为 DeepSeek API 返回的 prompt+completion 真实用量。
+     *
+     * <p>{@code limit} 为硬上限，达到后拒绝新的模型调用；{@code warn} 为告警阈值，
+     * 达到后只记 WARN 日志不阻断；{@code ttl} 为 Redis 累计值的过期时间。
+     */
+    @Getter
+    @Setter
+    public static class Budget {
+
+        /** 预算硬上限，默认 90 万 token。 */
+        @Min(1)
+        private long limit = 900_000L;
+
+        /** 告警阈值，默认 80 万 token。 */
+        @Min(0)
+        private long warn = 800_000L;
+
+        /** Redis 用量 key 的过期时间，默认 1 天。 */
+        @NotNull
+        private Duration ttl = Duration.ofDays(1);
+    }
+
     @Getter
     @Setter
     public static class Embedding {
@@ -107,6 +173,13 @@ public class AiProperties {
 
         @NotBlank
         private String model = "BAAI/bge-m3";
+
+        /**
+         * 向量化实现：{@code spring-ai} 走真实 Embedding API（默认），
+         * {@code hash} 走本地确定性 hash 向量（{@code HashEmbeddingClient}，无网络、无 key）。
+         */
+        @Pattern(regexp = "spring-ai|hash", message = "embedding.provider 仅支持 spring-ai 或 hash")
+        private String provider = "spring-ai";
 
         /** bge-m3 输出维度。 */
         @Min(1)

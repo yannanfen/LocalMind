@@ -2,8 +2,11 @@ package com.localmind.ai.chat;
 
 import com.localmind.ai.agent.ToolContext;
 import com.localmind.ai.agent.ToolRegistry;
+import com.localmind.ai.budget.AiBudgetService;
 import com.localmind.ai.chat.entity.AiConversation;
 import com.localmind.ai.chat.entity.AiMessage;
+import com.localmind.ai.chat.usage.TokenUsage;
+import com.localmind.ai.chat.usage.UsageExtractor;
 import com.localmind.ai.config.AiProperties;
 import com.localmind.ai.metrics.AiMetrics;
 import com.localmind.ai.rag.AnswerGuard;
@@ -22,7 +25,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
 
 /**
@@ -49,15 +51,12 @@ public class ChatService {
     static final int MEMORY_RECENT_LIMIT = 20;
     /** 提示词中保留的最大历史轮数。 */
     static final int HISTORY_PROMPT_MAX_TURNS = 10;
-    /** 估算 token 时每个 token 对应的字符数。 */
-    static final int CHARS_PER_TOKEN = 4;
-    /** 未配置模型时的兜底名称。 */
-    static final String DEFAULT_MODEL = "deepseek-chat";
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private final Guardrail guardrail;
     private final ChatPersistenceService persistenceService;
+    private final AiBudgetService budgetService;
     private final RetrieverService retrieverService;
     private final AnswerGuard answerGuard;
     private final PromptBuilder promptBuilder;
@@ -66,10 +65,12 @@ public class ChatService {
     private final ToolRegistry toolRegistry;
     private final StringRedisTemplate redisTemplate;
     private final AiMetrics aiMetrics;
+    private final UsageExtractor usageExtractor;
     private final String model;
 
     public ChatService(Guardrail guardrail,
                        ChatPersistenceService persistenceService,
+                       AiBudgetService budgetService,
                        RetrieverService retrieverService,
                        AnswerGuard answerGuard,
                        PromptBuilder promptBuilder,
@@ -78,9 +79,11 @@ public class ChatService {
                        ToolRegistry toolRegistry,
                        StringRedisTemplate redisTemplate,
                        AiProperties properties,
-                       AiMetrics aiMetrics) {
+                       AiMetrics aiMetrics,
+                       UsageExtractor usageExtractor) {
         this.guardrail = guardrail;
         this.persistenceService = persistenceService;
+        this.budgetService = budgetService;
         this.retrieverService = retrieverService;
         this.answerGuard = answerGuard;
         this.promptBuilder = promptBuilder;
@@ -89,9 +92,8 @@ public class ChatService {
         this.toolRegistry = toolRegistry;
         this.redisTemplate = redisTemplate;
         this.aiMetrics = aiMetrics == null ? new AiMetrics(null) : aiMetrics;
-        AiProperties.Provider provider = properties == null ? null : properties.getProvider();
-        this.model = provider != null && StringUtils.hasText(provider.getModel())
-                ? provider.getModel().trim() : DEFAULT_MODEL;
+        this.usageExtractor = usageExtractor;
+        this.model = ChatClientConfig.resolveModel(properties);
     }
 
     /**
@@ -138,7 +140,23 @@ public class ChatService {
             return Flux.error(e);
         }
         if (retrieval.refused()) {
-            return refusal(conversation, question, retrieval);
+            List<Object> tools = resolveTools(conversation);
+            if (tools.isEmpty()) {
+                return refusal(conversation, question, retrieval);
+            }
+            // 知识库无证据但存在工具时走工具通道：模型只能查实时数据，查不到就拒答。
+            try {
+                budgetService.ensureBudget();
+            } catch (BizException e) {
+                return Flux.error(e);
+            }
+            return streamToolAnswer(conversation, question, tools);
+        }
+        // 只有真正要调用 LLM 的分支才检查预算；拒答不消耗 token，也不受预算拦截。
+        try {
+            budgetService.ensureBudget();
+        } catch (BizException e) {
+            return Flux.error(e);
         }
         return streamAnswer(conversation, question, retrieval);
     }
@@ -153,6 +171,8 @@ public class ChatService {
 
     /**
      * 拒答路径：不发 delta，直接以 refusal 文案落库并结束。
+     *
+     * <p>不调用模型，因此既不检查预算也不扣 token。
      */
     private Flux<ChatEvent> refusal(AiConversation conversation, String question,
                                     RetrievalResult retrieval) {
@@ -163,8 +183,6 @@ public class ChatService {
             persistenceService.saveUserMessage(conversationId, question);
             AiMessage assistantMessage = persistenceService.saveAssistantMessage(
                     conversationId, answer, citations, 0);
-            persistenceService.recordUsage(conversation.getUserId(), conversationId, model,
-                    estimateTokens(question), estimateTokens(answer), 0, BigDecimal.ZERO);
             persistenceService.touchConversation(conversation);
             log.info("AI 会话 {} 触发拒答，原因 {}", conversationId, retrieval.refusalReason());
             return Flux.just(
@@ -179,6 +197,45 @@ public class ChatService {
 
     private Flux<ChatEvent> streamAnswer(AiConversation conversation, String question,
                                          RetrievalResult retrieval) {
+        String systemPrompt = promptBuilder.systemPrompt();
+        String userPrompt = buildUserPrompt(conversation.getId(), question, retrieval);
+        return streamModel(conversation, question, systemPrompt, userPrompt, retrieval.citations());
+    }
+
+    /**
+     * 工具通道：知识库没有证据时，允许模型只通过工具回答实时问题。
+     *
+     * <p>与 RAG 通道共用落库与预算逻辑；引用为空，提示词明确要求「工具给不出答案
+     * 就拒答、不得编造」，避免模型把知识库缺失当成自由发挥的许可。
+     *
+     * @param conversation 会话
+     * @param question     用户问题
+     * @param tools        已装配的工具
+     * @return 事件流
+     */
+    private Flux<ChatEvent> streamToolAnswer(AiConversation conversation, String question,
+                                             List<Object> tools) {
+        String base = promptBuilder.systemPrompt();
+        String refusalText = answerGuard == null ? AnswerGuard.REFUSAL_MESSAGE : answerGuard.refusalMessage();
+        String systemPrompt = (base == null ? "" : base)
+                + "\n当前知识库没有与该问题直接相关的资料。你只能通过工具查询实时数据；"
+                + "如果工具无法给出答案，直接回复：" + refusalText + "。不要编造任何事实。";
+        RetrievalResult empty = new RetrievalResult(List.of(), List.of(), true,
+                AnswerGuard.REASON_NO_EVIDENCE);
+        String userPrompt = buildUserPrompt(conversation.getId(), question, empty);
+        return streamModel(conversation, question, systemPrompt, userPrompt, List.of(), tools);
+    }
+
+    private Flux<ChatEvent> streamModel(AiConversation conversation, String question,
+                                        String systemPrompt, String userPrompt,
+                                        List<Citation> citations) {
+        return streamModel(conversation, question, systemPrompt, userPrompt, citations,
+                resolveTools(conversation));
+    }
+
+    private Flux<ChatEvent> streamModel(AiConversation conversation, String question,
+                                        String systemPrompt, String userPrompt,
+                                        List<Citation> citations, List<Object> tools) {
         Long conversationId = conversation.getId();
         try {
             persistenceService.saveUserMessage(conversationId, question);
@@ -186,27 +243,32 @@ public class ChatService {
             log.error("用户消息落库失败, conversationId={}", conversationId, e);
             return Flux.error(e);
         }
-        String systemPrompt = promptBuilder.systemPrompt();
-        String userPrompt = buildUserPrompt(conversationId, question, retrieval);
-        List<Citation> citations = retrieval.citations();
-        List<Object> tools = resolveTools(conversation);
+        String promptForEstimate = (systemPrompt == null ? "" : systemPrompt) + "\n" + userPrompt;
         long startedAt = System.nanoTime();
         AtomicBoolean firstToken = new AtomicBoolean(false);
         AtomicReference<StringBuilder> buffer = new AtomicReference<>(new StringBuilder());
+        AtomicReference<TokenUsage> streamedUsage = new AtomicReference<>();
 
-        return chatCompletionPort.stream(systemPrompt, userPrompt, tools)
-                .filter(text -> text != null && !text.isEmpty())
-                .doOnNext(text -> {
+        return chatCompletionPort.streamChunks(systemPrompt, userPrompt, tools)
+                // usage-only chunk 通常没有文本，必须先取 usage 再过滤空内容。
+                .doOnNext(chunk -> {
+                    if (chunk != null && chunk.usage() != null && !chunk.usage().isEmpty()) {
+                        streamedUsage.set(chunk.usage());
+                    }
+                })
+                .filter(chunk -> chunk != null && chunk.content() != null && !chunk.content().isEmpty())
+                .doOnNext(chunk -> {
                     if (firstToken.compareAndSet(false, true)) {
                         aiMetrics.recordFirstToken(System.nanoTime() - startedAt);
                     }
                 })
-                .map(text -> {
-                    buffer.get().append(text);
-                    return ChatEvent.delta(text, conversationId);
+                .map(chunk -> {
+                    buffer.get().append(chunk.content());
+                    return ChatEvent.delta(chunk.content(), conversationId);
                 })
                 .concatWith(Flux.defer(() -> complete(conversation, question,
-                        buffer.get().toString(), citations, startedAt)))
+                        buffer.get().toString(), citations, startedAt, promptForEstimate,
+                        streamedUsage.get())))
                 .onErrorResume(e -> Flux.just(errorEvent(conversationId, e)));
     }
 
@@ -227,18 +289,21 @@ public class ChatService {
     }
 
     /**
-     * 流正常结束后落库回答、usage，刷新会话并写入短期记忆。
+     * 流正常结束后落库回答、真实 usage，刷新会话、累加预算并写入短期记忆。
      */
     private Flux<ChatEvent> complete(AiConversation conversation, String question, String answer,
-                                     List<Citation> citations, long startedAt) {
+                                     List<Citation> citations, long startedAt, String promptText,
+                                     TokenUsage streamedUsage) {
         Long conversationId = conversation.getId();
         int latencyMs = elapsedMillis(startedAt);
-        aiMetrics.recordTokens((long) estimateTokens(question) + estimateTokens(answer));
+        TokenUsage usage = usageExtractor.resolve(streamedUsage, promptText, answer);
+        aiMetrics.recordTokens((long) usage.totalTokens());
         try {
             AiMessage assistantMessage = persistenceService.saveAssistantMessage(
                     conversationId, answer, citations, latencyMs);
             persistenceService.recordUsage(conversation.getUserId(), conversationId, model,
-                    estimateTokens(question), estimateTokens(answer), latencyMs, BigDecimal.ZERO);
+                    usage, latencyMs, BigDecimal.ZERO);
+            budgetService.addTokens(usage);
             persistenceService.touchConversation(conversation);
             memory.append(conversationId, question, answer);
             return Flux.just(ChatEvent.done(conversationId, assistantMessage.getId(), citations));
@@ -314,18 +379,5 @@ public class ChatService {
     private static int elapsedMillis(long startedAt) {
         long elapsed = (System.nanoTime() - startedAt) / 1_000_000L;
         return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, elapsed));
-    }
-
-    /**
-     * 按字符数估算 token，至少为 1（非空文本）。
-     *
-     * @param text 文本
-     * @return token 估算值
-     */
-    static int estimateTokens(String text) {
-        if (text == null || text.isEmpty()) {
-            return 0;
-        }
-        return Math.max(1, text.length() / CHARS_PER_TOKEN);
     }
 }

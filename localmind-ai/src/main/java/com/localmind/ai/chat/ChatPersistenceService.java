@@ -11,6 +11,7 @@ import com.localmind.ai.chat.entity.AiUsage;
 import com.localmind.ai.chat.mapper.AiConversationMapper;
 import com.localmind.ai.chat.mapper.AiMessageMapper;
 import com.localmind.ai.chat.mapper.AiUsageMapper;
+import com.localmind.ai.chat.usage.TokenUsage;
 import com.localmind.ai.rag.Citation;
 import com.localmind.common.api.PageResult;
 import com.localmind.common.exception.BizException;
@@ -123,24 +124,28 @@ public class ChatPersistenceService {
     /**
      * 记录一次调用的 token 与费用估算。
      *
-     * @param userId           归属用户
-     * @param conversationId   会话 ID
-     * @param model            模型名
-     * @param promptTokens     提示 token 估算
-     * @param completionTokens 生成 token 估算
-     * @param latencyMs        耗时，毫秒
-     * @param cost             预估费用，为空按 0 处理
+     * <p>token 来自 DeepSeek 真实 usage，或流式响应缺失时的字符估算，
+     * 两者通过 {@link TokenUsage#estimated()} 区分，落库字段口径一致。
+     *
+     * @param userId         归属用户
+     * @param conversationId 会话 ID
+     * @param model          模型名
+     * @param tokenUsage     token 用量，为空按 0 处理
+     * @param latencyMs      耗时，毫秒
+     * @param cost           预估费用，为空按 0 处理
      * @return 已回填主键的 usage 实体
      */
     public AiUsage recordUsage(Long userId, Long conversationId, String model,
-                               int promptTokens, int completionTokens, int latencyMs,
-                               BigDecimal cost) {
+                               TokenUsage tokenUsage, int latencyMs, BigDecimal cost) {
+        TokenUsage tokens = tokenUsage == null ? TokenUsage.empty() : tokenUsage;
         AiUsage usage = new AiUsage();
         usage.setUserId(userId);
         usage.setConversationId(conversationId);
         usage.setModel(model);
-        usage.setPromptTokens(Math.max(0, promptTokens));
-        usage.setCompletionTokens(Math.max(0, completionTokens));
+        usage.setPromptTokens(tokens.promptTokens());
+        usage.setCompletionTokens(tokens.completionTokens());
+        usage.setTotalTokens(tokens.totalTokens());
+        usage.setEstimated(tokens.estimated());
         usage.setLatencyMs(Math.max(0, latencyMs));
         usage.setCost(cost == null ? BigDecimal.ZERO : cost);
         usageMapper.insert(usage);

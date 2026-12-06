@@ -20,10 +20,12 @@ import com.localmind.ai.chat.entity.AiUsage;
 import com.localmind.ai.chat.mapper.AiConversationMapper;
 import com.localmind.ai.chat.mapper.AiMessageMapper;
 import com.localmind.ai.chat.mapper.AiUsageMapper;
+import com.localmind.ai.chat.usage.TokenUsage;
 import com.localmind.ai.rag.Citation;
 import com.localmind.common.api.PageResult;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
+import java.math.BigDecimal;
 import java.util.List;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -134,6 +136,36 @@ class ChatPersistenceServiceTest {
         assertThat(saved.getLatencyMs()).isEqualTo(123);
         assertThat(saved.getTokens()).isEqualTo(1);
         assertThat(saved.getCitations()).contains("\"chunkId\":1").contains("\"docId\":10");
+    }
+
+    @Test
+    void recordUsageShouldPersistRealTokenValues() {
+        persistenceService.recordUsage(USER_ID, CONVERSATION_ID, "deepseek-chat",
+                TokenUsage.of(12, 8), 150, new BigDecimal("0.0012"));
+
+        ArgumentCaptor<AiUsage> usageCaptor = ArgumentCaptor.forClass(AiUsage.class);
+        verify(usageMapper).insert(usageCaptor.capture());
+        AiUsage saved = usageCaptor.getValue();
+        assertThat(saved.getUserId()).isEqualTo(USER_ID);
+        assertThat(saved.getConversationId()).isEqualTo(CONVERSATION_ID);
+        assertThat(saved.getModel()).isEqualTo("deepseek-chat");
+        assertThat(saved.getPromptTokens()).isEqualTo(12);
+        assertThat(saved.getCompletionTokens()).isEqualTo(8);
+        assertThat(saved.getTotalTokens()).isEqualTo(20);
+        assertThat(saved.getEstimated()).isFalse();
+        assertThat(saved.getLatencyMs()).isEqualTo(150);
+        assertThat(saved.getCost()).isEqualByComparingTo("0.0012");
+    }
+
+    @Test
+    void recordUsageShouldPersistEstimatedFlagForFallbackValues() {
+        persistenceService.recordUsage(USER_ID, CONVERSATION_ID, "deepseek-chat",
+                TokenUsage.estimated(10, 5), 90, BigDecimal.ZERO);
+
+        ArgumentCaptor<AiUsage> usageCaptor = ArgumentCaptor.forClass(AiUsage.class);
+        verify(usageMapper).insert(usageCaptor.capture());
+        assertThat(usageCaptor.getValue().getEstimated()).isTrue();
+        assertThat(usageCaptor.getValue().getTotalTokens()).isEqualTo(15);
     }
 
     @Test

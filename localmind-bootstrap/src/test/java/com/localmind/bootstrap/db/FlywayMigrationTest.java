@@ -84,12 +84,15 @@ class FlywayMigrationTest {
 
         MigrateResult first = flyway.migrate();
         assertTrue(first.success, "空库首次迁移应成功");
-        assertEquals(1, first.migrationsExecuted, "空库应只执行 V1 基线这一条迁移");
+        assertEquals(2, first.migrationsExecuted, "空库应执行 V1 基线 + V2 AI 预算列两条迁移");
 
         MigrationVersion version1 = MigrationVersion.fromVersion("1");
+        MigrationVersion version2 = MigrationVersion.fromVersion("2");
         MigrationInfo[] applied = flyway.info().applied();
         assertTrue(Arrays.stream(applied).anyMatch(info -> version1.equals(info.getVersion())),
                 "flyway_schema_history 应包含 version=1 的迁移记录");
+        assertTrue(Arrays.stream(applied).anyMatch(info -> version2.equals(info.getVersion())),
+                "flyway_schema_history 应包含 version=2 的迁移记录");
 
         assertEquals(BASELINE_TABLE_COUNT, countBusinessTables(database),
                 "V1 基线应创建 " + BASELINE_TABLE_COUNT + " 张业务表（排除 flyway_schema_history）");
@@ -120,13 +123,15 @@ class FlywayMigrationTest {
         // V1 全部是 CREATE TABLE IF NOT EXISTS，已有 user 表时不应因重复建表失败。
         MigrateResult result = flyway.migrate();
         assertTrue(result.success, "已有库执行 baseline + V1 应成功");
-        assertEquals(1, result.migrationsExecuted, "baseline 之后应只执行 V1 一条迁移");
+        assertEquals(2, result.migrationsExecuted, "baseline 之后应执行 V1 + V2 两条迁移");
 
         List<String> history = readHistory(database);
         assertTrue(history.contains("0/BASELINE"),
                 "flyway_schema_history 应包含 version=0/type=BASELINE，实际为 " + history);
         assertTrue(history.contains("1/SQL"),
                 "flyway_schema_history 应包含 version=1/type=SQL，实际为 " + history);
+        assertTrue(history.contains("2/SQL"),
+                "flyway_schema_history 应包含 version=2/type=SQL，实际为 " + history);
 
         // user 表已存在且 V1 使用 IF NOT EXISTS，迁移后业务表总数仍应为 20。
         assertEquals(BASELINE_TABLE_COUNT, countBusinessTables(database),

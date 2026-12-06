@@ -105,7 +105,7 @@
 
 每个版本的节奏：**先补测试与文档，再改代码，最后压测回归**；版本号遵循 SemVer，破坏性变更升 minor 并在 CHANGELOG 标注。
 
-> 进度（2026-12-06）：v1.0.0 ✅（tag `v1.0.0`）；v1.1.0 ✅（22/22，见 `docs/tasks/progress.md` 与 `docs/tasks/run-report-v1.1.md`）；v1.2.0 待开始（需真实 `DEEPSEEK_API_KEY` / `SILICONFLOW_API_KEY` 与 ES）。
+> 进度（2026-12-06）：v1.0.0 ✅（tag `v1.0.0`）；v1.1.0 ✅（22/22，见 `docs/tasks/progress.md` 与 `docs/tasks/run-report-v1.1.md`）；v1.2.0 ✅（16/16，真实 DeepSeek 链路 10/10 评测，见 `docs/tasks/ai-eval-v1.2.md`；ES 真集群与语义 Embedding 仍列为 v1.3 候选）。
 
 ---
 

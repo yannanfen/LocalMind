@@ -3,6 +3,32 @@
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-12-06
+
+AI 真实链路版本：DeepSeek 真实对话跑通，知识库与实时工具双通道并存，token 预算可观测、可拦截，真实 API 评测 10/10。
+
+### Added
+
+- **真实对话**：`ChatClientConfig` 从 `DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL` 构造 `@Primary` 模型；
+  `JdkClientHttpConnector` 改用系统 DNS 并设 10s 建连超时（规避部分 Windows 网络下 Reactor Netty 的 DNS 超时）。
+- **token 预算**：`AiBudgetService`（Redis `ai:budget:total` + DB 兜底）、`UsageExtractor`/`TokenUsage` 记录真实或估算 usage，
+  `V2__ai_budget.sql` 为 `ai_usage` 增加 `total_tokens`/`estimated`；达到 800k 告警、900k 返回 429。
+- **双通道**：知识库无证据但问题涉及实时数据时，`ChatService` 走工具通道，模型可调用 `queryOrder`/`listUserCoupons`/
+  `recommendProducts`/`createBooking`；工具无结果再拒答。提示词明确「先调工具、禁止编造」。
+- **韧性**：`SpringAiChatCompletionAdapter` 60s 超时、5xx 固定退避重试 1 次、4xx 直接映射、已出首 chunk 不重试。
+- **验证资产**：`RealChatIT`（真实 API、无 Key 自动跳过）、`ChatAdapterResilienceTest`（本地 HttpServer）、
+  `scripts/ai-chat-smoke.ps1`、`scripts/ai-usage.ps1`、评测报告 `docs/tasks/ai-eval-v1.2.md`。
+
+### Changed
+
+- 版本号由 `1.1.0` 升为 `1.2.0`，jar 名同步为 `localmind-bootstrap-1.2.0.jar`。
+- 默认 `localmind.ai.embedding.provider=hash`（确定性哈希，离线可测）；生产可切 `openai`（SiliconFlow `BAAI/bge-m3`）。
+
+### Known limitations
+
+- Elasticsearch 真集群与语义 Embedding 未在本轮回归，仍默认内存向量库；列为 v1.3 候选。
+- 流式 usage 依赖服务端返回 `stream_options.include_usage`，缺失时按字符估算并标记 `estimated=true`。
+
 ## [1.1.0] - 2026-12-06
 
 可复现与安全版本：空库可由 Flyway 自动建到 V1，Docker Compose 一键起全栈并通过冒烟，生产档不再有 JWT 默认密钥，语音 WebSocket 必须携带 access token。

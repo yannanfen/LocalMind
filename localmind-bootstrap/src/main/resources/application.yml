@@ -30,7 +30,8 @@ spring:
         options:
           model: ${EMBEDDING_MODEL:BAAI/bge-m3}
   datasource:
-    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3307}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
+    # host 可由环境变量覆盖：本机默认 127.0.0.1，容器内由 compose 注入 mysql。
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3307}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
     username: ${MYSQL_USER:localmind}
     password: ${MYSQL_PASSWORD:localmind}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -40,6 +41,11 @@ spring:
       minimum-idle: 5
       connection-timeout: 3000
       validation-timeout: 2000
+  data:
+    redis:
+      # 本机默认 127.0.0.1:6379；compose 里注入 REDIS_HOST=redis。
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -47,7 +53,8 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
   kafka:
-    bootstrap-servers: ${KAFKA_SERVERS:127.0.0.1:9092}
+    # compose 注入 KAFKA_BOOTSTRAP=kafka:9092；本机默认仍是 127.0.0.1:9092。
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:127.0.0.1:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer

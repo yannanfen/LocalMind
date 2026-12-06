@@ -47,6 +47,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Wait for MySQL service
+        run: |
+          # service 容器在初始化阶段会短暂重启，健康检查可能提前变绿；
+          # 这里以容器内 mysqladmin 连续 ping 成功为准再开始测试。
+          for i in $(seq 1 60); do
+            cid=$(docker ps --format '{{.ID}} {{.Image}}' | awk '/mysql:8.0/{print $1; exit}')
+            if [ -n "$cid" ] && docker exec "$cid" mysqladmin ping -uroot -proot --silent; then
+              echo "mysql ready after ${i} checks"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "mysql not ready" >&2
+          exit 1
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -83,3 +98,35 @@ jobs:
 
       - name: Type-check and build
         run: npm run build
+
+  compose:
+    name: compose (build + smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare env
+        run: |
+          cp .env.example .env
+          {
+            echo "MYSQL_ROOT_PASSWORD=localmind"
+            echo "MYSQL_USER=localmind"
+            echo "MYSQL_PASSWORD=localmind"
+            echo "JWT_SECRET=ci-compose-secret-0123456789-0123456789"
+          } >> .env
+
+      - name: Build and start stack
+        run: docker compose --env-file .env -f deploy/docker-compose.yml --profile app up -d --build
+
+      - name: Smoke
+        run: bash scripts/smoke.sh http://127.0.0.1:18080
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color --tail=300
+
+      - name: Shutdown
+        if: always()
+        run: docker compose --env-file .env -f deploy/docker-compose.yml --profile app down -v

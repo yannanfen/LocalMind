@@ -7,6 +7,10 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-localmind}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-localmind}
+      # MySQL 官方镜像会用这两个变量创建普通账号，并授权到 MYSQL_DATABASE。
+      # 应用默认用 localmind/localmind 连接；只有 root 密码时容器里没有该账号。
+      MYSQL_USER: ${MYSQL_USER:-localmind}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-localmind}
       TZ: Asia/Shanghai
     command:
       - --character-set-server=utf8mb4
@@ -43,10 +47,15 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:${KAFKA_PORT:-9092}
+      # 双监听：INTERNAL 给 compose 网络里的 app（kafka:9092），
+      # EXTERNAL 给宿主机（localhost:${KAFKA_PORT}）。
+      # 只留 localhost 的 advertised listener 时，容器内客户端拿到 localhost:9092
+      # 会连回自己，消费端永远连不上 broker。
+      KAFKA_LISTENERS: "INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-9092}"
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -54,9 +63,15 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
     ports:
-      - "${KAFKA_PORT:-9092}:9092"
+      - "${KAFKA_PORT:-9092}:29092"
     volumes:
       - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
 
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
@@ -76,6 +91,65 @@ services:
       timeout: 5s
       retries: 20
       start_period: 60s
+
+  # 后端应用单独放在 app profile：只想起依赖时不会触发镜像构建。
+  app:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: localmind-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      # 刻意用 dev 而不是 prod：prod 档的 ProdGuard 强制 seed=false，
+      # 而演示/冒烟需要 admin、商家、店铺、商品等种子数据。
+      # JWT_SECRET 仍然显式注入（dev 档内置密钥只作本机兜底），
+      # 生产部署请改 prod 并同时设置 SEED_ENABLED=false。
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_PORT: "18080"
+      TZ: Asia/Shanghai
+
+      # 容器网络内的依赖地址；dev 档的本机默认值会被这些变量覆盖。
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-localmind}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-localmind}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      KAFKA_BOOTSTRAP: kafka:9092
+      ES_URIS: "http://elasticsearch:9200"
+
+      # 必填：缺失或为空时 compose 在插值阶段直接报错，避免带空密钥启动。
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET required, set it in .env (>=32 bytes)}"
+
+      # 演示用种子数据；dev 档本身也是 true，这里显式写出来便于理解。
+      SEED_ENABLED: "true"
+
+      # LLM Key 可空：为空时 AI 走占位/拒答，不影响交易链路与冒烟。
+      # SILICONFLOW_API_KEY 给占位值，避免 Spring AI 的 OpenAI 自动配置读到空串。
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-localmind-m0-placeholder}
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn}
+    ports:
+      - "18080:18080"
+    healthcheck:
+      # 与 Dockerfile 一致的 TCP 探活；容器内有 bash。
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18080'"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    stop_grace_period: 30s
+    restart: unless-stopped
 
 volumes:
   mysql-data:

@@ -112,14 +112,28 @@ flowchart LR
 
 前置：JDK 21、Maven 3.9+（前端另需 Node 20+）。
 
-### 方式一：Docker Compose（Linux / macOS / CI）
+### 方式一：Docker Compose 全栈（Linux / macOS / CI）
+
+一次构建后端镜像，并把 MySQL / Redis / Kafka / Elasticsearch 一起拉起：
 
 ```bash
 cp .env.example .env
-docker compose -f deploy/docker-compose.yml up -d
-mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
+# 编辑 .env，至少填写 JWT_SECRET（>=32 字节）；生成示例：openssl rand -base64 48
+docker compose --env-file .env -f deploy/docker-compose.yml --profile app up -d --build
+bash scripts/smoke.sh http://127.0.0.1:18080
 ```
+
+镜像首次构建要下载 Maven 依赖，约 **5–10 分钟**；之后复用层缓存会快很多。
+`app` 服务使用 `dev` profile 并显式注入 `.env` 中的 `JWT_SECRET`：演示需要种子账号，
+而 `prod` profile 会强制 `seed=false`；生产部署请切到 `prod` 并关闭种子。
+
+- 应用与 Swagger：<http://localhost:18080/swagger-ui.html>
+- 健康检查：<http://localhost:18080/actuator/health>
+- 只起依赖、后端仍在本机跑 jar：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`（`.env` 仍需填 `JWT_SECRET`，compose 会插值整个文件）
+- 停止并清空数据：`docker compose --env-file .env -f deploy/docker-compose.yml --profile app down -v`
+
+> `--env-file .env` 不能省：compose 文件在 `deploy/` 下，默认只会找 `deploy/.env`；
+> 显式指定后才会读取仓库根的 `.env`。
 
 ### 方式二：Windows 便携栈（无 Docker）
 

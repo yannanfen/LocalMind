@@ -33,6 +33,9 @@ public class ChatClientConfig {
     /** 读取 DeepSeek 密钥的环境变量名。 */
     public static final String API_KEY_ENV = "DEEPSEEK_API_KEY";
 
+    /** 读取 DeepSeek 服务地址的环境变量名。 */
+    public static final String BASE_URL_ENV = "DEEPSEEK_BASE_URL";
+
     /** 未配置密钥时的占位串，确保启动期不抛异常。 */
     public static final String MISSING_API_KEY = "localmind-missing-key";
 
@@ -54,24 +57,32 @@ public class ChatClientConfig {
     @Primary
     public OpenAiChatModel chatModel(AiProperties properties) {
         AiProperties.Provider provider = properties == null ? null : properties.getProvider();
-        String baseUrl = provider != null && StringUtils.hasText(provider.getBaseUrl())
-                ? provider.getBaseUrl().trim() : DEFAULT_BASE_URL;
-        String model = provider != null && StringUtils.hasText(provider.getModel())
-                ? provider.getModel().trim() : DEFAULT_MODEL;
+        AiProperties.Chat chat = properties == null ? null : properties.getChat();
+        String baseUrl = resolveBaseUrl(
+                System.getenv(BASE_URL_ENV), provider == null ? null : provider.getBaseUrl());
+        String model = resolveModel(properties);
         String apiKey = resolveApiKey(
                 System.getenv(API_KEY_ENV), provider == null ? null : provider.getApiKey());
 
         if (MISSING_API_KEY.equals(apiKey)) {
             // 只提示一次配置缺失，不阻断启动；真实调用会由服务端返回鉴权失败。
-            log.warn("未配置 {}，对话模型使用占位密钥启动，实际调用将失败", API_KEY_ENV);
+            log.warn("未配置 {}，AI 调用将失败", API_KEY_ENV);
         }
+        // 只打印模型与服务地址，密钥永不进入日志。
+        log.info("DeepSeek 对话配置: model={}, baseUrl={}", model, baseUrl);
 
         OpenAiApi openAiApi = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .build();
+        Double temperature = chat == null || chat.getTemperature() == null
+                ? 0.3 : chat.getTemperature();
+        Integer maxTokens = chat == null || chat.getMaxTokens() == null
+                ? 1024 : chat.getMaxTokens();
         OpenAiChatOptions options = OpenAiChatOptions.builder()
                 .model(model)
+                .temperature(temperature)
+                .maxTokens(maxTokens)
                 .build();
         return OpenAiChatModel.builder()
                 .openAiApi(openAiApi)
@@ -106,5 +117,48 @@ public class ChatClientConfig {
             return configuredValue.trim();
         }
         return MISSING_API_KEY;
+    }
+
+    /**
+     * 解析服务地址：环境变量优先，其次配置值，最后使用官方地址。
+     *
+     * <p>包级可见，便于不修改进程环境变量的单元测试直接断言优先级。
+     *
+     * @param environmentValue 环境变量值，可为 {@code null}
+     * @param configuredValue  配置值，可为 {@code null}
+     * @return 非空白地址
+     */
+    static String resolveBaseUrl(String environmentValue, String configuredValue) {
+        if (StringUtils.hasText(environmentValue)) {
+            return environmentValue.trim();
+        }
+        if (StringUtils.hasText(configuredValue)) {
+            return configuredValue.trim();
+        }
+        return DEFAULT_BASE_URL;
+    }
+
+    /**
+     * 解析模型名：{@code localmind.ai.chat.model} 显式配置优先；
+     * 未显式配置（仍是默认值）时保留 {@code provider.model}，兼容既有的
+     * {@code DEEPSEEK_MODEL} 环境变量映射。
+     *
+     * @param properties AI 域配置，可为 {@code null}
+     * @return 非空白模型名
+     */
+    static String resolveModel(AiProperties properties) {
+        AiProperties.Chat chat = properties == null ? null : properties.getChat();
+        AiProperties.Provider provider = properties == null ? null : properties.getProvider();
+        String chatModel = chat != null && StringUtils.hasText(chat.getModel())
+                ? chat.getModel().trim() : null;
+        String providerModel = provider != null && StringUtils.hasText(provider.getModel())
+                ? provider.getModel().trim() : null;
+        if (chatModel != null && !DEFAULT_MODEL.equals(chatModel)) {
+            return chatModel;
+        }
+        if (providerModel != null) {
+            return providerModel;
+        }
+        return chatModel == null ? DEFAULT_MODEL : chatModel;
     }
 }

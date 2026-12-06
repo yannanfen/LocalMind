@@ -2,6 +2,8 @@ package com.localmind.ai.chat;
 
 import com.localmind.ai.config.AiProperties;
 import com.localmind.ai.kb.retrieval.ScoredChunk;
+import com.localmind.ai.rag.Citation;
+import com.localmind.ai.rag.CitationService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -101,6 +103,26 @@ class PromptBuilderTest {
         assertThat(builder.trimHistory(history, 0)).isEmpty();
         assertThat(builder.trimHistory(history, -1)).isEmpty();
         assertThat(builder.trimHistory(null, 3)).isEmpty();
+    }
+
+    /**
+     * VR-07：引用编号与提示词注入编号一一对应——第 i 条引用的 chunkId 就是 [i+1] 的 doc id。
+     */
+    @Test
+    void shouldAlignCitationNumberWithInjectedChunkOrder() {
+        List<ScoredChunk> chunks = List.of(
+                chunk(101L, 10L, "招牌菜", "红烧肉 38 元"),
+                chunk(102L, 20L, null, "营业时间 9:00-21:00"),
+                chunk(103L, 30L, "退款", "支持七天无理由退款"));
+
+        List<Citation> citations = new CitationService().build(chunks);
+        String prompt = builder.userPrompt("有什么推荐？", chunks);
+
+        assertThat(citations).hasSize(3);
+        for (int i = 0; i < citations.size(); i++) {
+            assertThat(prompt).contains("[" + (i + 1) + "] <doc id=\"" + citations.get(i).chunkId() + "\"");
+        }
+        assertThat(prompt).contains("id=\"101\"").contains("id=\"102\"").contains("id=\"103\"");
     }
 
     private static ScoredChunk chunk(long chunkId, long docId, String title, String content) {

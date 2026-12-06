@@ -1,5 +1,6 @@
 package com.localmind.ai.chat;
 
+import com.localmind.ai.chat.usage.UsageExtractor;
 import com.localmind.ai.config.AiProperties;
 import com.localmind.common.exception.BizException;
 import com.localmind.common.exception.ErrorCode;
@@ -9,6 +10,7 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -38,20 +40,24 @@ public class SpringAiChatCompletionAdapter implements ChatCompletionPort {
 
     private final ChatClient chatClient;
     private final Duration timeout;
+    private final UsageExtractor usageExtractor;
 
     /**
-     * @param chatClient 由 {@link ChatClientConfig#chatClient} 提供的客户端
-     * @param properties AI 域配置，用于读取 provider 超时时间
+     * @param chatClient     由 {@link ChatClientConfig#chatClient} 提供的客户端
+     * @param properties     AI 域配置，用于读取 provider 超时时间
+     * @param usageExtractor 从每个 chunk 的 metadata 中提取真实 token 用量
      */
-    public SpringAiChatCompletionAdapter(ChatClient chatClient, AiProperties properties) {
+    public SpringAiChatCompletionAdapter(ChatClient chatClient, AiProperties properties,
+                                         UsageExtractor usageExtractor) {
         this.chatClient = chatClient;
+        this.usageExtractor = usageExtractor;
         AiProperties.Provider provider = properties == null ? null : properties.getProvider();
         this.timeout = provider != null && provider.getTimeout() != null
                 ? provider.getTimeout() : DEFAULT_TIMEOUT;
     }
 
     @Override
-    public Flux<String> stream(String systemPrompt, String userPrompt, List<Object> tools) {
+    public Flux<ChatStreamChunk> streamChunks(String systemPrompt, String userPrompt, List<Object> tools) {
         ChatClient.ChatClientRequestSpec request = chatClient.prompt()
                 .system(systemPrompt == null ? "" : systemPrompt)
                 .user(userPrompt == null ? "" : userPrompt);
@@ -59,9 +65,22 @@ public class SpringAiChatCompletionAdapter implements ChatCompletionPort {
             request = request.tools(tools.toArray());
         }
         return request.stream()
-                .content()
+                .chatResponse()
                 .timeout(timeout)
-                .onErrorMap(this::mapException);
+                .onErrorMap(this::mapException)
+                .map(response -> new ChatStreamChunk(
+                        extractText(response), usageExtractor.fromResponse(response)));
+    }
+
+    /**
+     * 读取片段文本；usage-only 片段没有 generation，文本返回 {@code null}。
+     */
+    private static String extractText(ChatResponse response) {
+        if (response == null || response.getResult() == null
+                || response.getResult().getOutput() == null) {
+            return null;
+        }
+        return response.getResult().getOutput().getText();
     }
 
     /**

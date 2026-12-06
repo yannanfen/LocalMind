@@ -1,6 +1,7 @@
 package com.localmind.ai.it;
 
 import com.localmind.ai.chat.SpringAiChatCompletionAdapter;
+import com.localmind.ai.chat.usage.UsageExtractor;
 import com.localmind.ai.config.AiProperties;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -76,7 +77,8 @@ class ChatAdapterIntegrationTest {
                 .defaultOptions(OpenAiChatOptions.builder().model("test-model").build())
                 .build();
         ChatClient chatClient = ChatClient.builder(chatModel).build();
-        SpringAiChatCompletionAdapter adapter = new SpringAiChatCompletionAdapter(chatClient, properties);
+        SpringAiChatCompletionAdapter adapter = new SpringAiChatCompletionAdapter(chatClient, properties,
+                new UsageExtractor());
 
         List<String> tokens = adapter.stream("你是客服助手", "你好", List.of())
                 .collectList()

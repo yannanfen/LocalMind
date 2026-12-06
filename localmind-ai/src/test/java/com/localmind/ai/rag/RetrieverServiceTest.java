@@ -302,6 +302,42 @@ class RetrieverServiceTest {
         verify(knnSearcher).search(99L, "跨店问题", 10);
     }
 
+    /**
+     * VR-08：KNN 分数恰好等于 minScore 时视为命中（阈值语义是 >=），不得拒答。
+     */
+    @Test
+    void shouldKeepKnnHitExactlyAtMinScoreBoundary() {
+        properties.getRetrieval().setMinScore(0.65);
+        when(bm25Searcher.search(SHOP_ID, "押金", 10)).thenReturn(List.of());
+        when(knnSearcher.search(SHOP_ID, "押金", 10)).thenReturn(List.of(
+                knnChunk(22L, 220L, 0.65)));
+
+        RetrievalResult result = service.retrieve(SHOP_ID, "押金");
+
+        assertThat(result.refused()).isFalse();
+        assertThat(result.refusalReason()).isNull();
+        assertThat(result.chunks()).extracting(ScoredChunk::chunkId).containsExactly(22L);
+    }
+
+    /**
+     * VR-08：BM25 故障降级后仅剩低于阈值的向量候选，应判 LOW_CONFIDENCE 而不是 NO_EVIDENCE。
+     */
+    @Test
+    void shouldRefuseWithLowConfidenceWhenOnlyDegradedSubThresholdVectorsExist() {
+        properties.getRetrieval().setMinScore(0.65);
+        when(bm25Searcher.search(SHOP_ID, "退押金", 10))
+                .thenThrow(new IllegalStateException("es bm25 down"));
+        when(knnSearcher.search(SHOP_ID, "退押金", 10)).thenReturn(List.of(
+                knnChunk(21L, 210L, 0.2)));
+
+        RetrievalResult result = service.retrieve(SHOP_ID, "退押金");
+
+        assertThat(result.chunks()).isEmpty();
+        assertThat(result.citations()).isEmpty();
+        assertThat(result.refused()).isTrue();
+        assertThat(result.refusalReason()).isEqualTo(AnswerGuard.REASON_LOW_CONFIDENCE);
+    }
+
     private static ScoredChunk chunk(long chunkId, long docId, String content, String source) {
         return new ScoredChunk(chunkId, docId, SHOP_ID, "标题" + docId, content, 0, 0.0, source);
     }

@@ -2,6 +2,7 @@ package com.localmind.ai.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.localmind.ai.config.AiProperties;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,5 +40,36 @@ class ChatClientConfigTest {
                 .isEqualTo("env-key");
         assertThat(ChatClientConfig.resolveApiKey(null, " config-key "))
                 .isEqualTo("config-key");
+    }
+
+    @Test
+    void resolveBaseUrlShouldPreferEnvironmentVariable() {
+        assertThat(ChatClientConfig.resolveBaseUrl(" http://env:8080 ", "http://config:9090"))
+                .isEqualTo("http://env:8080");
+    }
+
+    @Test
+    void resolveBaseUrlShouldFallBackToConfiguredOrDefault() {
+        assertThat(ChatClientConfig.resolveBaseUrl(null, "http://config:9090"))
+                .isEqualTo("http://config:9090");
+        assertThat(ChatClientConfig.resolveBaseUrl("  ", null))
+                .isEqualTo(ChatClientConfig.DEFAULT_BASE_URL);
+    }
+
+    @Test
+    void resolveModelShouldPreferExplicitChatModel() {
+        AiProperties properties = new AiProperties();
+        properties.getProvider().setModel("provider-model");
+        properties.getChat().setModel("deepseek-reasoner");
+
+        assertThat(ChatClientConfig.resolveModel(properties)).isEqualTo("deepseek-reasoner");
+    }
+
+    @Test
+    void resolveModelShouldFallBackToProviderModel() {
+        AiProperties properties = new AiProperties();
+        properties.getProvider().setModel("env-model");
+
+        assertThat(ChatClientConfig.resolveModel(properties)).isEqualTo("env-model");
     }
 }

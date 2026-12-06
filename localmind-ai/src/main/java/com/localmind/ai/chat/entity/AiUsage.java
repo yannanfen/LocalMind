@@ -25,6 +25,12 @@ public class AiUsage extends BaseEntity {
 
     private Integer completionTokens;
 
+    /** prompt + completion，便于预算汇总直接 SUM。 */
+    private Integer totalTokens;
+
+    /** true 表示 token 为字符估算值，false 表示 API 返回的真实用量。 */
+    private Boolean estimated;
+
     /** 端到端耗时，毫秒。 */
     private Integer latencyMs;
 

@@ -55,4 +55,20 @@ public class MemoryKbIndexService implements KbIndexService {
                 .limit(topK)
                 .toList();
     }
+
+    /**
+     * 列出某个门店已索引的全部 chunk（VR-06：memory 模式下的 BM25 关键词检索需要遍历正文）。
+     *
+     * <p>这是内存实现的特有能力，没有提升到 {@link KbIndexService} 接口：生产环境的 ES 实现
+     * 由 {@code ElasticBm25Searcher} 走真实的全文检索，不需要把候选全量拉到本地。
+     *
+     * @param shopId 门店 ID，跨店分块不会被返回
+     * @return 该门店的 chunk 快照，按 documentId、chunkIndex 的写入顺序展开；永不为 {@code null}
+     */
+    public List<IndexedChunk> chunksOfShop(long shopId) {
+        return chunksByDocument.values().stream()
+                .flatMap(List::stream)
+                .filter(chunk -> Objects.equals(chunk.shopId(), shopId))
+                .toList();
+    }
 }

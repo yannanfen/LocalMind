@@ -1,4 +1,11 @@
--- LocalMind D2 schema（幂等：可重复执行）
+-- LocalMind v1.1 数据库基线（20 张表，utf8mb4）。
+-- 由已运行库的 SHOW CREATE TABLE 整理而来：全部 CREATE TABLE IF NOT EXISTS，
+-- 对已有库（baseline-version=0）和空库都可安全执行；后续变更请新增 V2__*.sql，勿改本文件。
+
+-- ---------------------------------------------------------------------
+-- 交易域
+-- ---------------------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS `user` (
     `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `phone`         VARCHAR(20)     NOT NULL COMMENT '手机号，登录账号',
@@ -188,25 +195,25 @@ CREATE TABLE IF NOT EXISTS `seckill_order` (
     KEY `idx_order_no` (`order_no`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'Seckill order';
 
--- =====================================================================
--- AI 域（D11）：知识库、会话、工具审计、用量
+-- ---------------------------------------------------------------------
+-- AI 域：知识库、会话、工具审计、用量、预约
 -- 所有表带 created_at/updated_at，以复用 common 模块 BaseEntity 与自动填充。
--- =====================================================================
+-- ---------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS `kb_document` (
-    `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    `shop_id`     BIGINT UNSIGNED NOT NULL COMMENT '归属店铺',
-    `doc_type`    VARCHAR(20)     NOT NULL COMMENT 'FAQ/PRODUCT/POLICY/ORDER_RULE 等',
-    `title`       VARCHAR(200)    NOT NULL,
-    `file_path`   VARCHAR(500)    NOT NULL COMMENT '原始文件路径或对象存储 key',
-    `size`        BIGINT          NOT NULL DEFAULT 0 COMMENT '文件字节数',
-    `content_type` VARCHAR(100)   DEFAULT NULL COMMENT '原始 MIME',
-    `owner_id`    BIGINT UNSIGNED DEFAULT NULL COMMENT '上传人（商家用户）',
-    `status`      VARCHAR(20)     NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/PARSING/INDEXING/READY/FAILED',
-    `error_msg`   VARCHAR(500)    DEFAULT NULL COMMENT '失败原因',
-    `chunk_count` INT             NOT NULL DEFAULT 0 COMMENT '切分后的 chunk 数',
-    `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `updated_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `shop_id`      BIGINT UNSIGNED NOT NULL COMMENT '归属店铺',
+    `doc_type`     VARCHAR(20)     NOT NULL COMMENT 'FAQ/PRODUCT/POLICY/ORDER_RULE 等',
+    `title`        VARCHAR(200)    NOT NULL,
+    `file_path`    VARCHAR(500)    NOT NULL COMMENT '原始文件路径或对象存储 key',
+    `status`       VARCHAR(20)     NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/PARSING/INDEXING/READY/FAILED',
+    `error_msg`    VARCHAR(500)    DEFAULT NULL COMMENT '失败原因',
+    `chunk_count`  INT             NOT NULL DEFAULT 0 COMMENT '切分后的 chunk 数',
+    `created_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `size`         BIGINT          NOT NULL DEFAULT 0 COMMENT '文件字节数',
+    `content_type` VARCHAR(100)    DEFAULT NULL COMMENT '原始 MIME',
+    `owner_id`     BIGINT UNSIGNED DEFAULT NULL COMMENT '上传人（商家用户）',
     PRIMARY KEY (`id`),
     KEY `idx_shop_status` (`shop_id`, `status`),
     KEY `idx_owner` (`owner_id`)
@@ -247,10 +254,10 @@ CREATE TABLE IF NOT EXISTS `ai_message` (
     `content`         TEXT            NOT NULL,
     `tokens`          INT             NOT NULL DEFAULT 0,
     `latency_ms`      INT             NOT NULL DEFAULT 0,
-    `citations`       TEXT            NULL COMMENT '回答引用 JSON，仅 assistant 消息使用',
-    `feedback`        TINYINT         NULL COMMENT '1赞 -1踩',
     `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `citations`       TEXT            NULL COMMENT '回答引用 JSON，仅 assistant 消息使用',
+    `feedback`        TINYINT         NULL COMMENT '1赞 -1踩',
     PRIMARY KEY (`id`),
     KEY `idx_conv` (`conversation_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 消息';
@@ -263,9 +270,9 @@ CREATE TABLE IF NOT EXISTS `ai_tool_audit` (
     `arguments`       TEXT            NULL COMMENT '调用参数 JSON',
     `result_summary`  VARCHAR(500)    DEFAULT NULL COMMENT '结果摘要，避免存全量敏感数据',
     `success`         TINYINT         NOT NULL DEFAULT 0 COMMENT '0 失败 1 成功',
-    `cost_ms`         INT             NOT NULL DEFAULT 0 COMMENT '工具执行耗时，毫秒',
     `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `cost_ms`         INT             NOT NULL DEFAULT 0 COMMENT '工具执行耗时，毫秒',
     PRIMARY KEY (`id`),
     KEY `idx_user_time` (`user_id`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 工具调用审计';
@@ -277,10 +284,10 @@ CREATE TABLE IF NOT EXISTS `ai_usage` (
     `model`             VARCHAR(50)     NOT NULL,
     `prompt_tokens`     INT             NOT NULL DEFAULT 0,
     `completion_tokens` INT             NOT NULL DEFAULT 0,
-    `latency_ms`        INT             NOT NULL DEFAULT 0 COMMENT '端到端耗时，毫秒',
     `cost`              DECIMAL(10, 4)  NOT NULL DEFAULT 0.0000 COMMENT '预估费用，单位元',
     `created_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `latency_ms`        INT             NOT NULL DEFAULT 0 COMMENT '端到端耗时，毫秒',
     PRIMARY KEY (`id`),
     KEY `idx_user_time` (`user_id`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI 用量';

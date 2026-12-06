@@ -207,9 +207,9 @@ final class ItSupport {
     /* ---------------------------------------------------------------- 建表与清理 */
 
     /**
-     * 执行 {@code localmind-bootstrap/src/main/resources/db/schema.sql}。
+     * 执行 {@code localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql}。
      *
-     * <p>脚本全部是 {@code CREATE TABLE IF NOT EXISTS}，可重复执行。schema.sql 不在
+     * <p>脚本全部是 {@code CREATE TABLE IF NOT EXISTS}，可重复执行。V1 基线不在
      * trade 的测试类路径上，因此从模块目录向上找仓库根再读文件（surefire 的工作目录是
      * 模块目录，IDEA 里可能是仓库根，两种情况都能命中）。
      */
@@ -225,18 +225,18 @@ final class ItSupport {
     private static Path schemaPath() {
         Path directory = Paths.get("").toAbsolutePath();
         for (int depth = 0; depth < 4 && directory != null; depth++) {
-            Path candidate = directory.resolve("localmind-bootstrap/src/main/resources/db/schema.sql");
+            Path candidate = directory.resolve("localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql");
             if (Files.isRegularFile(candidate)) {
                 return candidate;
             }
             directory = directory.getParent();
         }
-        throw new IllegalStateException("找不到 localmind-bootstrap/src/main/resources/db/schema.sql，"
+        throw new IllegalStateException("找不到 localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql，"
                 + "当前工作目录：" + Paths.get("").toAbsolutePath());
     }
 
     /**
-     * 把脚本切成单条语句。schema.sql 里没有存储过程/触发器，也没有含分号的字符串字面量，
+     * 把脚本切成单条语句。V1 基线里没有存储过程/触发器，也没有含分号的字符串字面量，
      * 因此可以按“行尾分号”安全切分，同时丢掉 {@code --} 注释行。
      */
     private static List<String> splitStatements(String script) {

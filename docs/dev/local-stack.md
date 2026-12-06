@@ -35,7 +35,7 @@ java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
 
 ## 表结构
 
-启动时 `spring.sql.init` 执行 `localmind-bootstrap/src/main/resources/db/schema.sql`（`CREATE TABLE IF NOT EXISTS`，幂等）。
+启动时由 Flyway 执行 `localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql`（`CREATE TABLE IF NOT EXISTS`，空库与老库都可重复执行；老库先写 `baseline 0` 再跑 V1，已有数据不丢）。
 首次启动 `DataInitializer` 写入种子数据（检测到 admin 手机号即跳过）：
 
 | 角色 | 手机号 | 密码 |

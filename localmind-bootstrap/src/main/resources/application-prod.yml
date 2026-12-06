@@ -9,9 +9,6 @@ spring:
     url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/localmind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
     username: ${MYSQL_USER:localmind}
     password: ${MYSQL_PASSWORD:localmind}
-  sql:
-    init:
-      mode: ${SQL_INIT_MODE:always}
 
 localmind:
   seed:

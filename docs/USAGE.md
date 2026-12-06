@@ -83,7 +83,7 @@ mvn -B -ntp -DskipTests package
 java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.0.0.jar --server.port=18080
 ```
 
-启动时会自动执行 `db/schema.sql` 建表，并写入种子数据（`localmind.seed.enabled=true`）。
+启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
 
 验证：
 
@@ -383,7 +383,7 @@ git push -u origin main
 | 代码/能力 | 位置 | 运行在哪 |
 |---|---|---|
 | 后端入口 | `localmind-bootstrap/.../LocalMindApplication.java` | 18080 的 JVM 进程 |
-| 建表/种子 | `localmind-bootstrap/src/main/resources/db/schema.sql`、`seed/DataInitializer.java` | 后端启动时执行 |
+| 建表/种子 | `localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql`（Flyway 迁移）、`seed/DataInitializer.java` | 后端启动时执行 |
 | 交易域（券/订单/支付/秒杀） | `localmind-trade/` | 同后端进程 |
 | AI 域（RAG/对话/Agent/语音） | `localmind-ai/` | 同后端进程 |
 | 管理端接口 | `localmind-admin/` | 同后端进程 |

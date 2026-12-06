@@ -10,8 +10,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  backend:
+    name: backend (mvn verify)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: localmind
+          MYSQL_USER: localmind
+          MYSQL_PASSWORD: localmind
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MYSQL_PORT: 3306
+      MYSQL_USER: localmind
+      MYSQL_PASSWORD: localmind
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,3 +55,30 @@ jobs:
 
       - name: Build and test
         run: mvn -B -ntp verify
+
+  frontend:
+    name: frontend (npm test + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: localmind-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: localmind-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Type-check and build
+        run: npm run build

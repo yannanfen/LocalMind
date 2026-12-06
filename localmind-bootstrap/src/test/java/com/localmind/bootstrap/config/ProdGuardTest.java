@@ -43,6 +43,19 @@ class ProdGuardTest {
         assertTrue(ex.getMessage().contains("JWT_SECRET"), "错误信息应提示 JWT_SECRET: " + ex.getMessage());
     }
 
+    /**
+     * base 配置写成 {@code ${JWT_SECRET:}} 时，prod 档未注入环境变量会解析成空串。
+     * 这个场景必须和 null 一样直接启动失败：即使 JwtService 的 32 字节校验也能兜住空密钥，
+     * ProdGuard 也应给出指向 JWT_SECRET 的明确文案。
+     */
+    @Test
+    void rejectsEmptySecretInProd() {
+        ProdGuard guard = new ProdGuard(false, "");
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> guard.run(NO_ARGS));
+        assertTrue(ex.getMessage().contains("JWT_SECRET"), "错误信息应提示 JWT_SECRET: " + ex.getMessage());
+    }
+
     @Test
     void rejectsMissingSecret() {
         ProdGuard guard = new ProdGuard(false, null);

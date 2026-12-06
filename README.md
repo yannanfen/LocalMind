@@ -166,6 +166,18 @@ Swagger UI：<http://localhost:18080/swagger-ui.html>
 > MySQL / Redis / Kafka；Elasticsearch 可选（`localmind.ai.vector-store=memory` 时
 > 用内存索引）。Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
 
+## 配置与安全
+
+| 项 | dev（默认） | prod |
+|---|---|---|
+| `JWT_SECRET` | `application-dev.yml` 内置开发密钥 | **必填**，≥32 字节；缺失时启动直接失败 |
+| LLM Key | 可留空（AI 走拒答/占位） | `DEEPSEEK_API_KEY` / `SILICONFLOW_API_KEY` |
+| 种子数据 | `localmind.seed.enabled=true` | 必须 `false`（`ProdGuard` 校验） |
+
+- `SPRING_PROFILES_DEFAULT=dev`：不显式指定 profile 时按 dev 启动；生产请显式 `--spring.profiles.active=prod`。
+- 语音 WebSocket `/ws/voice` 握手要求 `?token=<accessToken>` 或 `Authorization: Bearer <accessToken>`，无 token / 坏 token 返回 401，不再信任客户端自报 `userId`。
+- `.env.example` 提供本地变量样例，复制为 `.env` 后使用；`.env` 不入库。
+
 ## 测试
 
 ```bash

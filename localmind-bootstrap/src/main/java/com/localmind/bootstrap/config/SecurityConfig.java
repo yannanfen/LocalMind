@@ -49,7 +49,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
                         .requestMatchers("/api/system/**", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
-                        // 语音 WebSocket 握手：P1 骨架不含鉴权，语音数据在业务层按开关降级
+                        // 语音 WebSocket 握手：permitAll 只保证请求能到达握手拦截器，
+                        // 真正的 token 校验由 VoiceHandshakeInterceptor 在建立会话前完成
                         .requestMatchers("/ws/voice").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/shops/**", "/api/v1/products/**",
                                 "/api/v1/seckill/**").permitAll()

@@ -8,6 +8,10 @@ spring:
     password: ${MYSQL_PASSWORD:localmind}
 
 localmind:
+  # 测试档不是可部署环境：给一个固定的测试密钥，避免集成测试因缺少 JWT_SECRET 起不来。
+  # 生产（prod）仍由 application-prod.yml 强制注入 JWT_SECRET，不读这里。
+  jwt:
+    secret: ${JWT_SECRET:localmind-test-secret-change-me-in-production-0123456789}
   seed:
     enabled: false
 

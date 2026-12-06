@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.localmind.ai.config.AiProperties;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,9 @@ class VoiceWebSocketHandlerTest {
         properties.getVoice().setEnabled(true);
         lenient().when(session.getId()).thenReturn(SESSION_ID);
         lenient().when(session.isOpen()).thenReturn(true);
+        // 握手拦截器通过后会把 userId 写进 attributes；Handler 只信任这个来源
+        lenient().when(session.getAttributes())
+                .thenReturn(new HashMap<String, Object>(Map.of(VoiceHandshakeInterceptor.ATTR_USER_ID, 1L)));
     }
 
     private VoiceWebSocketHandler handler(String transcript) {
@@ -112,6 +117,19 @@ class VoiceWebSocketHandlerTest {
             assertThat(json.path("message").asText()).isEqualTo(VoiceWebSocketHandler.MESSAGE_DISABLED);
         }
         assertThat(asrInput.get()).isNull();
+    }
+
+    @Test
+    void closesSessionWhenHandshakeAttributesMissing() throws Exception {
+        // 模拟拦截器未写入 userId（例如被误删注册）：Handler 必须立刻以 1008 关闭连接
+        when(session.getAttributes()).thenReturn(Map.of());
+        VoiceWebSocketHandler handler = handler("不应识别");
+
+        handler.afterConnectionEstablished(session);
+
+        ArgumentCaptor<CloseStatus> status = ArgumentCaptor.forClass(CloseStatus.class);
+        verify(session).close(status.capture());
+        assertThat(status.getValue().getCode()).isEqualTo(1008);
     }
 
     @Test

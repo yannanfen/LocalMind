@@ -7,6 +7,10 @@ spring:
     password: ${MYSQL_PASSWORD:localmind}
 
 localmind:
+  jwt:
+    # 仅供本地 dev 档使用的开发密钥（长度 57 字节）；生产环境必须通过 JWT_SECRET 注入，
+    # 不要在 dev 以外的 profile 里依赖这个值。
+    secret: ${JWT_SECRET:localmind-dev-secret-change-me-in-production-0123456789}
   seed:
     # 本地必须能自动造出 admin/商家/用户/商品，冒烟脚本才有数据可用
     enabled: true

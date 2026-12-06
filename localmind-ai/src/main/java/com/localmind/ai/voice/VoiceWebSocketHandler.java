@@ -32,7 +32,8 @@ import org.springframework.web.socket.handler.BinaryWebSocketHandler;
  *   <li>未知类型统一回 {@code {"type":"error","message":"未知消息类型"}}。</li>
  * </ul>
  *
- * <p>保护策略：单连接音频上限 {@value #MAX_AUDIO_BYTES} 字节，超限先回错误再以
+ * <p>保护策略：握手由 {@link VoiceHandshakeInterceptor} 校验 access token，用户身份只从
+ * session attributes 读取；单连接音频上限 {@value #MAX_AUDIO_BYTES} 字节，超限先回错误再以
  * 1009（消息过大）关闭连接；{@code localmind.ai.voice.enabled=false} 时所有消息
  * 统一回“语音功能未启用”，不累积音频、不调用任何外部服务。
  *
@@ -72,6 +73,15 @@ public class VoiceWebSocketHandler extends BinaryWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
+        // 用户身份只信任握手拦截器写入的 session attribute，绝不读 query 里的自报 userId。
+        // 这里再兜底校验一次：即使拦截器被误删注册，未鉴权连接也会被立刻关闭。
+        Object userId = session.getAttributes().get(VoiceHandshakeInterceptor.ATTR_USER_ID);
+        if (!(userId instanceof Long)) {
+            log.warn("语音连接缺少握手鉴权信息，拒绝建立会话，sessionId={}", session.getId());
+            closeUnauthorized(session);
+            return;
+        }
+        log.debug("语音连接已建立，sessionId={}，userId={}", session.getId(), userId);
         audioBuffers.put(session.getId(), new ByteArrayOutputStream());
     }
 
@@ -212,6 +222,17 @@ public class VoiceWebSocketHandler extends BinaryWebSocketHandler {
             session.close(new CloseStatus(1009, "payload too large"));
         } catch (IOException exception) {
             log.debug("关闭超限语音连接失败，sessionId={}", session.getId(), exception);
+        }
+    }
+
+    /**
+     * 关闭未通过握手鉴权的连接：1008（策略违规），提示客户端重新携带有效 token 连接。
+     */
+    private void closeUnauthorized(WebSocketSession session) {
+        try {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("unauthorized"));
+        } catch (IOException exception) {
+            log.debug("关闭未鉴权语音连接失败，sessionId={}", session.getId(), exception);
         }
     }
 }

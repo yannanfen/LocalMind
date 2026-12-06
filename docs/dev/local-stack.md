@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-down.ps1
 
 ```powershell
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.1.0.jar
 ```
 
 应用默认连 `127.0.0.1:3307`，可用环境变量覆盖：`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`。

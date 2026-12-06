@@ -3,6 +3,31 @@
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.1.0] - 2026-12-06
+
+可复现与安全版本：空库可由 Flyway 自动建到 V1，Docker Compose 一键起全栈并通过冒烟，生产档不再有 JWT 默认密钥，语音 WebSocket 必须携带 access token。
+
+### Added
+
+- **数据库**：Flyway 接管建表，`V1__baseline.sql`（20 张表，来自真实库 dump）；删除应用运行时 `schema.sql`；
+  `FlywayMigrationTest` 覆盖空库迁移、幂等与存量库 baseline。
+- **部署**：多阶段 `Dockerfile`（Maven 构建 + JRE 运行、非 root、TCP 健康检查）；`deploy/docker-compose.yml`
+  新增 `app` 服务（`--profile app`）与容器网络地址变量；`scripts/smoke.sh` 跨平台冒烟；
+  CI 新增 `compose` job（构建镜像、起栈、跑冒烟）。
+- **安全**：`JWT_SECRET` 在 base/prod 档无默认值，dev/test 档才注入开发/测试密钥，`spring.profiles.default=dev`；
+  `/ws/voice` 握手校验 `?token=` 或 `Authorization: Bearer`，失败 401，Handler 只信 session attributes。
+
+### Changed
+
+- CI backend 增加 MySQL 8.0 + Redis 7 service 与「MySQL 就绪」等待步骤，新增 frontend job（`npm ci`/`npm test`/`npm run build`）。
+- 应用数据源、Redis、Kafka、ES 地址支持 `MYSQL_HOST`/`REDIS_HOST`/`KAFKA_BOOTSTRAP`/`ES_URIS` 环境变量，容器与宿主机共用一份配置。
+- 版本号由 `1.0.0` 升为 `1.1.0`，jar 名同步为 `localmind-bootstrap-1.1.0.jar`。
+
+### Fixed
+
+- CI 首次接入 MySQL service 时 `LocalMindApplicationTests` 偶发 `Connection refused`（service 初始化阶段短暂重启），
+  通过容器内 `mysqladmin ping` 等待步骤消除。
+
 ## [1.0.0] - 2026-12-06
 
 首个可运行、可演示、可压测的完整版本；126/126 任务完成，后端 495 测试、前端 38 测试全绿。

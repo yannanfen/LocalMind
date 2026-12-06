@@ -80,7 +80,7 @@ java -Xmx512M -Dlog4j.configuration=file:config\log4j.properties -cp "libs/*" ka
 
 ```powershell
 mvn -B -ntp -DskipTests package
-java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.0.0.jar --server.port=18080
+java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.1.0.jar --server.port=18080
 ```
 
 启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
@@ -365,7 +365,7 @@ Get-NetTCPConnection -LocalPort 9092 -State Listen | ForEach-Object { Stop-Proce
 mvn -B -ntp -DskipTests clean package
 ```
 
-产物：`localmind-bootstrap\target\localmind-bootstrap-1.0.0.jar`。
+产物：`localmind-bootstrap\target\localmind-bootstrap-1.1.0.jar`。
 
 推送到 GitHub：
 

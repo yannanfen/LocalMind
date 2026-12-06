@@ -106,4 +106,4 @@ Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
 
 Write-Host ""
 Write-Host "MySQL ready: 127.0.0.1:$MysqlPort db=$DbName user=$DbUser"
-Write-Host "Run app: `$env:MYSQL_PORT='$MysqlPort'; java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar"
+Write-Host "Run app: `$env:MYSQL_PORT='$MysqlPort'; java -jar localmind-bootstrap/target/localmind-bootstrap-1.1.0.jar"

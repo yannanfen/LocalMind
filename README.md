@@ -6,6 +6,8 @@
 
 > 仓库地址：https://github.com/yannanfen/LocalMind
 
+**当前版本：v1.1.0**（可复现与安全：Flyway 自动建库、Docker Compose 一键起全栈、JWT 无默认密钥、语音 WS 握手鉴权）
+
 ## 项目状态
 
 | 阶段 | 内容 | 状态 |
@@ -17,7 +19,7 @@
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
-后端 495 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
+后端 503 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -143,7 +145,7 @@ Redis 6379、Kafka 9092 由 `scripts/` 下的脚本与本机二进制启动：
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.0.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.1.0.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
@@ -209,8 +211,8 @@ mvn -B -ntp -pl localmind-admin test -Dtest=ArchitectureTest
 |---|---|---|
 | common | 7 | traceId、JWT、分页 |
 | trade | 248 | 券/订单/支付/秒杀、并发、集成（真实库） |
-| ai | 211 | 解析/分块/检索/RRF/对话/工具/评测 |
-| bootstrap | 29 | 上下文、异常映射、接口冒烟 |
+| ai | 216 | 解析/分块/检索/RRF/对话/工具/评测/WS 鉴权 |
+| bootstrap | 32 | 上下文、异常映射、Flyway 迁移、ProdGuard |
 | admin | — | ArchUnit 分层规则 |
 | web | 38 | SSE 解析、格式化、路由守卫 |
 

@@ -2,9 +2,9 @@
 
 > AI 原生本地生活服务平台：能扛秒杀、能查订单、能语音对话的「AI 店长」。
 
-[![CI](https://github.com/yannanfen/localmind/actions/workflows/ci.yml/badge.svg)](https://github.com/yannanfen/localmind/actions/workflows/ci.yml)
+[![CI](https://github.com/yannanfen/LocalMind/actions/workflows/ci.yml/badge.svg)](https://github.com/yannanfen/LocalMind/actions/workflows/ci.yml)
 
-> 仓库地址：https://github.com/yannanfen/localmind
+> 仓库地址：https://github.com/yannanfen/LocalMind
 
 ## 项目状态
 

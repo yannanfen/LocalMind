@@ -372,7 +372,7 @@ mvn -B -ntp -DskipTests clean package
 **【执行位置】仓库根，PowerShell**
 
 ```powershell
-git remote add origin https://github.com/yannanfen/localmind.git
+git remote add origin https://github.com/yannanfen/LocalMind.git
 git push -u origin main
 ```
 

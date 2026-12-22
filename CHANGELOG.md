@@ -13,11 +13,19 @@
   `.github/workflows/deploy.yml`（push main / 手动触发，待配置 Secrets）。
 - `docs/DEPLOYMENT.md`：架构、目录布局、手动发布/回滚、备份与健康巡检 cron、云防火墙、踩坑记录、验收结果。
 - 演示环境可注入的前端变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`（仅构建期，不提交密码）。
-- 种子账号密码可通过 `SEED_ADMIN_PASSWORD` / `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` 覆盖（本地 dev 默认值不变）。
+- 种子账号密码可通过 `SEED_ADMIN_PASSWORD` / `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` 覆盖；**管理员初始手机号与密码改为无默认值**，必须由部署者通过 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 设置（否则 seed 启用时启动失败）。
+- `docs/AI_DEPLOY_PROMPT.md` 与 README「让 AI 直接部署」：可复制给 AI 编程助手的完整部署 Prompt。
 
 ### Changed
 
 - README 增加在线演示入口、部署手册链接、部署相关目录结构。
+- GitHub Actions 自动部署已启用并完成首次成功运行；清理了旧的 `v1.0.0` / `v1.1.0` 标签与过期 artifacts。
+
+### Security
+
+- 移除代码、脚本与文档中的管理员默认手机号/密码；`DataInitializer` 启动时校验部署者提供的管理员凭据。
+- 冒烟脚本 `scripts/smoke.sh` / `scripts/smoke.ps1` 不再内置管理员凭据，改为读取 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 环境变量。
+- Compose（dev/prod）要求显式传入管理员初始账号；CI compose job 每次运行生成随机临时管理员密码。
 
 ## [1.2.0] - 2026-12-06
 

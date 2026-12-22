@@ -22,7 +22,7 @@
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
-后端 563 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
+后端 567 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -54,7 +54,7 @@ LocalMind 不是「上传 PDF 再问答」的 RAG 套壳，而是把 AI 放进�
 
 四个能直接跑通的端到端场景（完整命令与「执行位置」见 [docs/USAGE.md](docs/USAGE.md#46-端到端使用案例)）。
 
-> 下面示例中的密码是**本地 dev 默认值**；在线演示环境使用随机种子密码，登录页会自动填充演示账号，其他角色凭据见部署手册。
+> 下面示例中的用户/商家密码仅为本地 dev 默认值；管理员账号**没有默认值**，由你启动时通过 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 设置（见[快速开始](#快速开始)）。在线演示环境使用随机种子密码，登录页会自动填充演示账号。
 
 **1. 用户点单：浏览 → 下单 → 取消回补**
 
@@ -70,7 +70,7 @@ LocalMind 不是「上传 PDF 再问答」的 RAG 套壳，而是把 AI 放进�
 
 **4. 商家与平台：上架 → 审核 → 看板**
 
-商家登录 `13900000001 / Merchant@123` 在商家中心新建商品/发券/建秒杀；管理员 `13800000000 / Admin@123` 在管理后台审核商家、查看 AI 用量与审计日志、看经营看板。
+商家登录 `13900000001 / Merchant@123` 在商家中心新建商品/发券/建秒杀；管理员使用你通过 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 设置的账号登录，在管理后台审核商家、查看 AI 用量与审计日志、看经营看板。
 
 ## 架构
 
@@ -125,8 +125,11 @@ flowchart LR
 
 ```bash
 cp .env.example .env
-# 编辑 .env，至少填写 JWT_SECRET（>=32 字节）；生成示例：openssl rand -base64 48
+# 编辑 .env：填写 JWT_SECRET（>=32 字节，生成示例：openssl rand -base64 48）
+# 以及管理员初始账号 SEED_ADMIN_PHONE（你的 11 位手机号）、SEED_ADMIN_PASSWORD（>=8 位，自选，无默认值）
 docker compose --env-file .env -f deploy/docker-compose.yml --profile app up -d --build
+export SEED_ADMIN_PHONE='<你写入 .env 的管理员手机号>'
+export SEED_ADMIN_PASSWORD='<你写入 .env 的管理员密码>'
 bash scripts/smoke.sh http://127.0.0.1:18080
 ```
 
@@ -136,7 +139,7 @@ bash scripts/smoke.sh http://127.0.0.1:18080
 
 - 应用与 Swagger：<http://localhost:18080/swagger-ui.html>
 - 健康检查：<http://localhost:18080/actuator/health>
-- 只起依赖、后端仍在本机跑 jar：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`（`.env` 仍需填 `JWT_SECRET`，compose 会插值整个文件）
+- 只起依赖、后端仍在本机跑 jar：`docker compose --env-file .env -f deploy/docker-compose.yml up -d`（`.env` 仍需填 `JWT_SECRET` 与 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD`，compose 会插值整个文件）
 - 停止并清空数据：`docker compose --env-file .env -f deploy/docker-compose.yml --profile app down -v`
 
 > `--env-file .env` 不能省：compose 文件在 `deploy/` 下，默认只会找 `deploy/.env`；
@@ -150,6 +153,8 @@ Redis 6379、Kafka 9092 由 `scripts/` 下的脚本与本机二进制启动：
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
+$env:SEED_ADMIN_PHONE = '<你的管理员手机号>'   # 自选，无默认值
+$env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'   # 至少 8 位，自选
 java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
 ```
 
@@ -175,11 +180,11 @@ curl http://localhost:18080/api/v1/shops         # 公开店铺列表（含种�
 
 Swagger UI：<http://localhost:18080/swagger-ui.html>
 
-种子账号（仅本地）：
+种子账号（仅本地；管理员账号由部署者设置）：
 
 | 角色 | 手机号 | 密码 |
 |---|---|---|
-| 管理员 | 13800000000 | Admin@123 |
+| 管理员 | 由你设置：`SEED_ADMIN_PHONE` | 由你设置：`SEED_ADMIN_PASSWORD`（无默认值，≥8 位） |
 | 商家 | 13900000001 | Merchant@123 |
 | 普通用户 | 13700000001 | User@12345 |
 
@@ -187,15 +192,47 @@ Swagger UI：<http://localhost:18080/swagger-ui.html>
 > MySQL / Redis / Kafka；Elasticsearch 可选（`localmind.ai.vector-store=memory` 时
 > 用内存索引）。Docker Compose 仍是面向 Linux/macOS 与 CI 的标准方式。
 
+## 让 AI 直接部署
+
+把下面这段 prompt 整段复制给能操作本机终端与 SSH 的 AI 编程助手（Codex、Claude Code、DeepSeek Harness 等）。
+助手会先问你服务器 SSH 信息和你自选的管理员初始账号，再按 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 与 `deploy/` 里的脚本部署。
+更完整的说明见 [docs/AI_DEPLOY_PROMPT.md](docs/AI_DEPLOY_PROMPT.md)。
+
+```text
+你是我的部署助手。请把 LocalMind（仓库：https://github.com/yannanfen/LocalMind）部署到我的 Linux 云服务器，让公网可以通过 http://<服务器IP>/ 访问。需要我提供信息时先问我，不要猜测我的凭据。
+
+【先问我】
+1. 服务器公网 IP、SSH 用户名、SSH 端口（默认 22）和登录方式（私钥文件路径或密码）；
+2. 管理员初始账号：我要用的 11 位手机号和至少 8 位密码（不要替我编造，也不要写进仓库、README、commit 或日志）；
+3. 是否提供 DeepSeek API Key（可选；不填则 AI 对话不可用）以及模型名（默认 deepseek-chat）；
+4. 登录页是否展示普通用户演示账号（默认手机号 13700000001，密码由我设置），是否配置 GitHub Actions 自动部署（需要我的仓库写权限）。
+
+【安全红线】
+- 所有密码、JWT 密钥、API Key 只保存在服务器 /opt/localmind/shared/localmind.conf（chmod 600）、本机被 .gitignore 忽略的 .env 或 GitHub Secrets / Environment Secrets。
+- 不要把任何真实密钥、密码、管理员手机号写进仓库文件、README、commit、issue 或聊天输出。
+- 不要复用你或仓库作者的个人 Key；.env.example 里是空占位，必须由我填写自己的值。
+- 只放行 SSH（22）和 80（如装 HTTPS 再放行 443），不要关闭防火墙，不要把 MySQL/Redis/Kafka 端口暴露到公网。
+
+【部署要求】
+- 先阅读仓库的 docs/DEPLOYMENT.md、deploy/ 与 README，沿用现有 deploy 目录的 compose、Nginx 配置和脚本，不要另起炉灶。
+- 目标：Linux 服务器 + Docker + Docker Compose v2 + Nginx，公网 http://<服务器IP>/ 可访问。
+- 按 docs/DEPLOYMENT.md 第 4 节：初始化 /opt/localmind 目录；从 deploy/runtime.conf.example 生成 /opt/localmind/shared/localmind.conf（随机生成 MySQL 密码与 JWT_SECRET，写入我问你的 SEED_ADMIN_PHONE、SEED_ADMIN_PASSWORD，设置 SEED_MERCHANT_PASSWORD、SEED_USER_PASSWORD 以及可选的 DEEPSEEK_API_KEY）；上传 deploy/docker-compose.prod.yml、Nginx 配置与 scripts 并执行。
+- 构建后端（mvn -B -ntp -DskipTests clean package）和前端（在 localmind-web 下 npm ci 后设置 VITE_DEMO_PHONE / VITE_DEMO_PASSWORD 再 npm run build），组装 release、上传并执行 deploy.sh <release-id>。
+- 健康检查：服务器本机 curl http://127.0.0.1:18081/actuator/health 返回 UP，http://127.0.0.1:18080/ 返回 200；从公网访问 http://<服务器IP>/ 返回 200；用我设置的管理员账号执行（先导出 SEED_ADMIN_PHONE / SEED_ADMIN_PASSWORD 环境变量）bash scripts/smoke.sh http://127.0.0.1:18080 并通过。
+- 部署完成后告诉我：访问地址、演示账号是什么、如何更新和回滚、已知限制（2 GB 内存的机器未部署 Elasticsearch，向量索引在进程内存中，重启后需重建知识库索引）。
+- 任何一步失败都要先诊断并修复再继续，不要跳过健康检查。全程不要询问或使用仓库作者的个人凭据。
+```
+
 ## 配置与安全
 
 | 项 | dev（默认） | prod |
 |---|---|---|
 | `JWT_SECRET` | `application-dev.yml` 内置开发密钥 | **必填**，≥32 字节；缺失时启动直接失败 |
-| LLM Key | 可留空（AI 走拒答/占位） | `DEEPSEEK_API_KEY` / `SILICONFLOW_API_KEY` |
-| 种子数据 | `localmind.seed.enabled=true` | 必须 `false`（`ProdGuard` 校验） |
+| LLM Key | 可留空（AI 走拒答/占位），由你填自己的 Key | `DEEPSEEK_API_KEY` / `SILICONFLOW_API_KEY` 由部署者注入，不入库 |
+| 种子数据 | `localmind.seed.enabled=true`；管理员账号无默认值，必须设置 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` | 必须 `false`（`ProdGuard` 校验） |
 
 - `SPRING_PROFILES_DEFAULT=dev`：不显式指定 profile 时按 dev 启动；生产请显式 `--spring.profiles.active=prod`。
+- 管理员初始账号只在首次种子时创建：`SEED_ADMIN_PHONE` 必须是合法 11 位手机号，`SEED_ADMIN_PASSWORD` 至少 8 位；缺失时启动会直接失败并提示要设置的环境变量（或显式 `SEED_ENABLED=false` 关闭种子）。种子密码只在首次建号时生效，之后改环境变量不会修改已有账号密码。
 - 语音 WebSocket `/ws/voice` 握手要求 `?token=<accessToken>` 或 `Authorization: Bearer <accessToken>`，无 token / 坏 token 返回 401，不再信任客户端自报 `userId`。
 - `.env.example` 提供本地变量样例，复制为 `.env` 后使用；`.env` 不入库。
 
@@ -224,8 +261,8 @@ mvn -B -ntp -pl localmind-admin test -Dtest=ArchitectureTest
 |---|---|---|
 | common | 7 | traceId、JWT、分页 |
 | trade | 248 | 券/订单/支付/秒杀、并发、集成（真实库） |
-| ai | 216 | 解析/分块/检索/RRF/对话/工具/评测/WS 鉴权 |
-| bootstrap | 32 | 上下文、异常映射、Flyway 迁移、ProdGuard |
+| ai | 276 | 解析/分块/检索/RRF/对话/工具/评测/WS 鉴权 |
+| bootstrap | 36 | 上下文、异常映射、Flyway 迁移、ProdGuard、管理员种子校验 |
 | admin | — | ArchUnit 分层规则 |
 | web | 38 | SSE 解析、格式化、路由守卫 |
 
@@ -253,6 +290,7 @@ localmind/
 │  ├─ adr/
 │  ├─ dev/local-stack.md
 │  ├─ DEPLOYMENT.md
+│  ├─ AI_DEPLOY_PROMPT.md      # 给 AI 的部署 Prompt
 │  ├─ screenshots/
 │  └─ benchmark/report.md
 ├─ benchmark/              # JMeter 脚本与压测说明
@@ -275,6 +313,7 @@ localmind/
 
 - [使用文档（命令 + 执行位置）](docs/USAGE.md)
 - [部署手册（腾讯云单机演示、运维、回滚、CI/CD）](docs/DEPLOYMENT.md)
+- [AI 一键部署 Prompt（复制给 AI 编程助手）](docs/AI_DEPLOY_PROMPT.md)
 - [优化路线（v1.1–v1.4）](docs/OPTIMIZATION.md)
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)

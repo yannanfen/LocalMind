@@ -80,10 +80,14 @@ java -Xmx512M -Dlog4j.configuration=file:config\log4j.properties -cp "libs/*" ka
 
 ```powershell
 mvn -B -ntp -DskipTests package
+# 管理员初始账号没有默认值：首次启动前由你自行设置（已有旧库请填首次种子时的管理员手机号）
+$env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
+$env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar --server.port=18080
 ```
 
 启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
+种子启用时 `SEED_ADMIN_PHONE`（合法 11 位手机号）与 `SEED_ADMIN_PASSWORD`（至少 8 位）必填，否则启动会直接失败并提示缺失项；不想启用种子可显式设置 `$env:SEED_ENABLED='false'`。
 
 验证：
 
@@ -115,11 +119,11 @@ npm run dev
 
 | 角色 | 手机号 | 密码 |
 |---|---|---|
-| 管理员 | 13800000000 | `Admin@123` |
+| 管理员 | 由你设置：`SEED_ADMIN_PHONE` | 由你设置：`SEED_ADMIN_PASSWORD`（无默认值，≥8 位） |
 | 商家 | 13900000001 | `Merchant@123` |
 | 普通用户 | 13700000001 | `User@12345` |
 
-前端登录页直接输入即可；管理员/商家登录后右上角出现对应入口。
+管理员账号没有默认值，只在你首次启动并写入种子数据时创建；之后改环境变量不会修改已有账号。前端登录页直接输入即可；管理员/商家登录后右上角出现对应入口。
 
 ---
 
@@ -260,7 +264,7 @@ curl.exe -s -X POST http://127.0.0.1:18080/api/v1/ai/actions/<actionId>/confirm 
 ```powershell
 # 0) 商家/管理员凭证
 $mlogin = '{"phone":"13900000001","password":"Merchant@123"}'
-$alogin = '{"phone":"13800000000","password":"Admin@123"}'
+$alogin = @{ phone = $env:SEED_ADMIN_PHONE; password = $env:SEED_ADMIN_PASSWORD } | ConvertTo-Json -Compress
 Set-Content .\mlogin.json $mlogin -Encoding ascii
 Set-Content .\alogin.json $alogin -Encoding ascii
 
@@ -287,6 +291,9 @@ curl.exe -s -X POST http://127.0.0.1:18080/api/v1/admin/merchants/1/approve -H "
 $env:DEEPSEEK_API_KEY = "<你的 DeepSeek Key>"
 $env:VECTOR_STORE = "memory"
 $env:LOCALMIND_AI_EMBEDDING_PROVIDER = "hash"
+# 管理员初始账号同样需要（若当前 PowerShell 会话还未设置）
+$env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
+$env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 
 # 2) 重启后端
 Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force

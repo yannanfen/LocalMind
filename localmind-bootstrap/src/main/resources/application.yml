@@ -86,8 +86,10 @@ localmind:
     issuer: localmind
   seed:
     enabled: ${SEED_ENABLED:true}
-    # 仅用于演示部署：三个种子账号的初始密码；默认值仍是本地开发密码。
-    admin-password: ${SEED_ADMIN_PASSWORD:Admin@123}
+    # 管理员初始账号由部署者设置，没有默认值；seed 启用时手机号/密码必填。
+    admin-phone: ${SEED_ADMIN_PHONE:}
+    admin-password: ${SEED_ADMIN_PASSWORD:}
+    # 商家/用户种子账号的初始密码（仅用于本地演示与自动化测试）。
     merchant-password: ${SEED_MERCHANT_PASSWORD:Merchant@123}
     user-password: ${SEED_USER_PASSWORD:User@12345}
   ai:

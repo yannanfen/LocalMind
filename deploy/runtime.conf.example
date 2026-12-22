@@ -4,9 +4,12 @@
 MYSQL_ROOT_PASSWORD=change-me-root-password
 MYSQL_PASSWORD=change-me-app-password
 JWT_SECRET=change-me-at-least-32-bytes-long-random-string
+# 管理员初始手机号与密码由部署者自选，没有默认值；seed 启用时两者必填
+SEED_ADMIN_PHONE=change-me-admin-phone
 SEED_ADMIN_PASSWORD=change-me-admin-password
 SEED_MERCHANT_PASSWORD=change-me-merchant-password
 SEED_USER_PASSWORD=change-me-user-password
+# 由部署者填自己的 API Key；只在服务器上保存，不要提交到仓库
 DEEPSEEK_API_KEY=sk-change-me
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-chat

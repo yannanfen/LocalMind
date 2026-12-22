@@ -21,8 +21,14 @@ BASE_URL="${1:-$BASE_URL}"
 MAX_WAIT="${2:-$MAX_WAIT}"
 BASE_URL="${BASE_URL%/}"
 
-ADMIN_PHONE="13800000000"
-ADMIN_PASSWORD="Admin@123"
+# 管理员凭据没有默认值：由调用方通过环境变量 SEED_ADMIN_PHONE / SEED_ADMIN_PASSWORD 提供。
+ADMIN_PHONE="${SEED_ADMIN_PHONE:-}"
+ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-}"
+
+if [[ -z "$ADMIN_PHONE" || -z "$ADMIN_PASSWORD" ]]; then
+    echo "[FAIL] 缺少管理员凭据：请设置环境变量 SEED_ADMIN_PHONE 和 SEED_ADMIN_PASSWORD" >&2
+    exit 2
+fi
 
 if ! [[ "$MAX_WAIT" =~ ^[0-9]+$ ]]; then
     echo "[FAIL] MAX_WAIT 必须是正整数秒数，当前：$MAX_WAIT" >&2

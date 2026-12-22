@@ -110,6 +110,13 @@ jobs:
       - name: Prepare env
         run: |
           cp .env.example .env
+          ADMIN_PHONE="13900000002"
+          ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "SEED_ADMIN_PHONE=$ADMIN_PHONE" >> "$GITHUB_ENV"
+          echo "SEED_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          sed -i "s/^SEED_ADMIN_PHONE=.*/SEED_ADMIN_PHONE=$ADMIN_PHONE/" .env
+          sed -i "s/^SEED_ADMIN_PASSWORD=.*/SEED_ADMIN_PASSWORD=$ADMIN_PASSWORD/" .env
           {
             echo "MYSQL_ROOT_PASSWORD=localmind"
             echo "MYSQL_USER=localmind"
@@ -121,6 +128,7 @@ jobs:
         run: docker compose --env-file .env -f deploy/docker-compose.yml --profile app up -d --build
 
       - name: Smoke
+        # SEED_ADMIN_PHONE / SEED_ADMIN_PASSWORD come from the Prepare env step (random per run).
         run: bash scripts/smoke.sh http://127.0.0.1:18080
 
       - name: Dump logs on failure

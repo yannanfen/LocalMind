@@ -130,8 +130,12 @@ services:
       # 必填：缺失或为空时 compose 在插值阶段直接报错，避免带空密钥启动。
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET required, set it in .env (>=32 bytes)}"
 
-      # 演示用种子数据；dev 档本身也是 true，这里显式写出来便于理解。
+      # 演示用种子数据；管理员初始账号由部署者在 .env 中通过 SEED_ADMIN_* 设置，没有默认值。
       SEED_ENABLED: "true"
+      SEED_ADMIN_PHONE: "${SEED_ADMIN_PHONE:?SEED_ADMIN_PHONE required, set your admin phone in .env}"
+      SEED_ADMIN_PASSWORD: "${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD required, set your admin password in .env}"
+      SEED_MERCHANT_PASSWORD: ${SEED_MERCHANT_PASSWORD:-Merchant@123}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-User@12345}
 
       # LLM Key 可空：为空时 AI 走占位/拒答，不影响交易链路与冒烟。
       # SILICONFLOW_API_KEY 给占位值，避免 Spring AI 的 OpenAI 自动配置读到空串。

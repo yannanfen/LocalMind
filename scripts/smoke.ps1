@@ -16,6 +16,9 @@
     enabled (default for the dev profile), and an AI key if the chat step is
     expected to produce deltas.
 
+    Administrator credentials have no defaults: set SEED_ADMIN_PHONE /
+    SEED_ADMIN_PASSWORD in the environment or pass -AdminPhone / -AdminPassword.
+
 .PARAMETER BaseUrl
     Base URL of the running instance. Default: http://127.0.0.1:8080
 
@@ -32,8 +35,8 @@
 [CmdletBinding()]
 param(
     [string]$BaseUrl = 'http://127.0.0.1:8080',
-    [string]$AdminPhone = '13800000000',
-    [string]$AdminPassword = 'Admin@123',
+    [string]$AdminPhone = $env:SEED_ADMIN_PHONE,
+    [string]$AdminPassword = $env:SEED_ADMIN_PASSWORD,
     [string]$MerchantPhone = '13900000001',
     [string]$MerchantPassword = 'Merchant@123',
     [string]$UserPhone = '13700000001',
@@ -43,6 +46,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $BaseUrl = $BaseUrl.TrimEnd('/')
+if ([string]::IsNullOrWhiteSpace($AdminPhone) -or [string]::IsNullOrWhiteSpace($AdminPassword)) {
+    Write-Host '[FAIL] Missing admin credentials: set SEED_ADMIN_PHONE and SEED_ADMIN_PASSWORD, or pass -AdminPhone / -AdminPassword.' -ForegroundColor Red
+    exit 2
+}
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:TmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('localmind-smoke-' + [guid]::NewGuid().ToString('N'))

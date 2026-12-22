@@ -1,13 +1,13 @@
 # LocalMind 单机演示部署手册
 
-> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`。
+> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`，`main` 分支已接入 GitHub Actions 自动部署。
 > 公网入口走 **80 端口**（云防火墙默认放行），已从开发机完成首页、登录与真实 AI SSE 的端到端验证；`18080` 仅保留为服务器本机备用入口。
 
 - 访问地址：<http://175.178.217.36>
-- 部署分支：`deploy`（基于 `main` 的 `550856c`）
-- 当前 release：`v1.2.0-20261222-1531`
+- 部署分支：`main`（`.github/workflows/deploy.yml`，push 到 `main` 或手动触发）
+- 当前 release：`9e2f45fae2f71697ce76a36492c1b5596e09ef0e`（`/opt/localmind/current` 指向该目录；旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
 - 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
-- 演示账号：页面登录框会直接展示普通用户账号；其余凭据见本机 `S:\dsh_workplace\jianli\.localmind-deploy-credentials.txt`（**仓库之外，切勿提交**）
+- 演示账号：登录页只展示普通用户演示账号；管理员账号与其余凭据由部署者自行设置，只保存在服务器 `/opt/localmind/shared/localmind.conf`（chmod 600，**仓库之外**）
 
 本文所有命令都标注执行位置：`[本机]` 为开发机（Windows PowerShell），`[服务器]` 为通过 SSH 登录后的 bash。
 
@@ -55,9 +55,10 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 
 ```text
 /opt/localmind/
-├─ current -> releases/v1.2.0-20261222-1531     # 当前版本软链，发布/回滚只切它
+├─ current -> releases/9e2f45fae2f7169…          # 当前版本软链（commit SHA），发布/回滚只切它
 ├─ releases/
-│  └─ v1.2.0-20261222-1531/
+│  ├─ 9e2f45fae2f71697ce76a36492c1b5596e09ef0e/
+│  ├─ v1.2.0-20261222-1531/                     # 旧手工发布版本，保留用于回滚
 │     ├─ app.jar                                # localmind-bootstrap-1.2.0.jar（fat jar）
 │     └─ www/                                   # 前端 dist（index.html + assets/）
 ├─ incoming/                                    # 上传的 release tgz 暂存
@@ -78,19 +79,24 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 
 ## 3. 运行时配置（服务器 `/opt/localmind/shared/localmind.conf`）
 
-`chmod 600`，属主 `ubuntu`。键名如下，值为本次部署随机生成（开发机留存在凭据文件里）：
+`chmod 600`，属主 `ubuntu`。键名如下，值由部署者在服务器上设置（敏感值不入库，也不写入本文档）：
 
 | 键 | 说明 |
 |---|---|
 | `MYSQL_ROOT_PASSWORD` | MySQL root 密码（24 位随机） |
 | `MYSQL_PASSWORD` | 应用账号 `localmind` 的密码（24 位随机） |
 | `JWT_SECRET` | 64 位随机字符串（≥32 字节） |
-| `SEED_ADMIN_PASSWORD` / `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` | 种子账号密码（种子只在首次建号时生效） |
-| `DEEPSEEK_API_KEY` | 复用本机已配置的现有 Key（来自 `~/.dsh/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY`） |
+| `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` | **必填**：部署者自选的管理员初始手机号（11 位）与密码（≥8 位），没有默认值；种子只在首次建号时生效 |
+| `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` | 商家 / 普通用户种子账号的初始密码（可选，有本地演示默认值） |
+| `DEEPSEEK_API_KEY` | **由部署者填入自己的 Key**，只写服务器运行时配置或环境变量，不提交到仓库/前端 |
 | `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | `https://api.deepseek.com` / `deepseek-chat` |
 | `SILICONFLOW_API_KEY` | `localmind-demo-placeholder`（v1.2 默认 hash 嵌入，不使用） |
 
 模板见仓库 [deploy/runtime.conf.example](../deploy/runtime.conf.example)。注意：文件名刻意不叫 `.env`。
+
+> 管理员账号没有公开的默认手机号或默认密码。全新部署请自行设置 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD`；
+> 已有种子数据的环境升级后，把**已存在的管理员手机号**写入 `SEED_ADMIN_PHONE` 即可通过启动校验（不会重复建号）。
+> 不要把真实管理员手机号、密码、API Key 写进文档、提交记录或聊天记录。
 
 Compose 使用：
 
@@ -136,6 +142,9 @@ Docker 镜像加速（腾讯云内网镜像源，其余两个为备用；写成�
 ```
 
 ### 4.2 构建并发布一个 release
+
+> 首次部署（或已有环境升级到要求管理员显式配置的版本）前，先在服务器 `/opt/localmind/shared/localmind.conf` 写入 `SEED_ADMIN_PHONE` 与 `SEED_ADMIN_PASSWORD`（或确认已有管理员手机号），再启动 app。
+> 现在 push 到 `main` 会由第 8 节的 GitHub Actions 自动完成下面 1)–4) 的构建、上传与发布；本节保留为离线/手动发布方式。
 
 ```powershell
 # [本机] 1) 后端（先停掉本机正在运行的 app，否则 Windows 会锁住 jar）
@@ -193,12 +202,12 @@ bash /opt/localmind/shared/deploy.sh $id
 
 | 角色 | 手机号 | 密码 |
 |---|---|---|
-| 普通用户（登录页展示） | `13700000001` | 随机 16 位，见凭据文件；页面自动填充 |
-| 商家 | `13900000001` | 随机 16 位，见凭据文件 |
-| 管理员 | `13800000000` | 随机 16 位，见凭据文件 |
+| 普通用户（登录页展示） | `13700000001`（种子账号，可用 `DEMO_PHONE` 覆盖展示值） | 部署者设置的随机密码；页面自动填充，不入库 |
+| 商家 | `13900000001`（种子账号） | 部署者设置的 `SEED_MERCHANT_PASSWORD`，不入库 |
+| 管理员 | **由部署者通过 `SEED_ADMIN_PHONE` 自行设置，无默认值** | **由部署者通过 `SEED_ADMIN_PASSWORD` 自行设置，无默认值** |
 
-- 凭据文件（开发机，仓库之外）：`S:\dsh_workplace\jianli\.localmind-deploy-credentials.txt`，含 MySQL、JWT、演示账号密码。
-- 线上种子密码与本地开发默认密码（`User@12345` / `Merchant@123` / `Admin@123`）**不同**；README「使用案例」中的默认密码仅适用于本地 dev。
+- 所有密钥与密码只保存在服务器 `/opt/localmind/shared/localmind.conf`（chmod 600）和 GitHub Actions Secrets（仅部署所需的 SSH 私钥与演示账号），不提交到仓库。
+- 线上种子密码与本地开发默认密码**不同**；README「使用案例」中的 `User@12345` / `Merchant@123` 仅适用于本地 dev，管理员账号在本地与线上都没有默认值。
 - 登录页的演示账号提示来自构建期变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`；不设置时生产构建不显示提示（本地 dev 模式回退到本地默认账号）。构建产物中登录页为独立 chunk `assets/LoginView-*.js`（当前 `LoginView-D94wCC_s.js`）。
 
 ## 7. 公网访问与云防火墙
@@ -214,19 +223,33 @@ bash /opt/localmind/shared/deploy.sh $id
 
 当前为纯 HTTP（80）演示，不提供 HTTPS，不要在演示环境提交真实个人信息。
 
-## 8. CI/CD（可选，尚未启用）
+## 8. CI/CD（GitHub Actions，已启用）
 
-仓库新增 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：push 到 `main` 或手动触发时，构建后端 jar 与前端 dist → 通过 SSH `scp` 上传 → 在服务器解包并调用 `deploy.sh <commit-sha>` → 轮询公网 `http://$DEPLOY_HOST/` 首页 200。当前分支为 `deploy`，合并到 `main` 前需在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置：
+[.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：push 到 `main` 或手动触发（Actions → Deploy → Run workflow）时，
+`build-backend` 构建 fat jar、`build-frontend` 构建 dist → `deploy` job 打包并通过 SSH `scp` 上传到服务器 → 解包并调用 `deploy.sh <commit-sha>` → 轮询公网 `http://$DEPLOY_HOST/` 首页 200。
+
+首次自动部署记录（2026-12-22）：
+
+- PR #1（`deploy` → `main`）合并为 `9e2f45fae2f71697ce76a36492c1b5596e09ef0e`
+- Deploy run `51010514442` ✅：build-backend 08:26:36→08:27:32Z，build-frontend →08:27:11Z；deploy job 08:27:40→09:00:42Z
+- 耗时瓶颈：Upload release archive 08:27:49→09:00:11Z，上传约 156 MB 的 release 耗时 **32 分 22 秒**（GitHub runner → 腾讯云约 60–90 KB/s）；服务器内解包、切换软链与健康检查只用了 28 秒
+- CI run `51010514320` ✅；服务器 `/opt/localmind/current` → `releases/9e2f45fae2f71697ce76a36492c1b5596e09ef0e`，4 个容器 healthy
+- 后续可优化上传体积/缓存依赖以缩短部署时间（未做）
+
+GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 
 | Secret | 说明 |
 |---|---|
-| `DEPLOY_SSH_KEY` | 部署私钥（PEM，OpenSSH 格式） |
+| `DEPLOY_SSH_KEY` | 部署专用私钥（专用 ed25519 密钥，只存在 GitHub Secrets 与部署者本机，不复用个人 SSH 密钥） |
 | `DEPLOY_HOST` | `175.178.217.36` |
 | `DEPLOY_USER` | `ubuntu` |
 | `DEPLOY_PORT` | 可选，默认 22 |
-| `DEMO_PHONE` / `DEMO_PASSWORD` | 前端构建期注入的演示账号 |
+| `DEMO_PHONE` / `DEMO_PASSWORD` | 前端构建期注入的普通用户演示账号（非管理员） |
 
-并创建 Environment `production`（可加审批保护）。**未配置这些 Secrets 前不要合并到 `main`**，否则 Deploy 工作流会失败；已配置的 CI（`.github/workflows/ci.yml`）不受影响。
+已创建 Environment `production`，部署分支限制为仅 `main`。要手动触发：GitHub 仓库 Actions → Deploy → Run workflow（选 `main`）。
+回滚见第 5 节；Secrets 轮换：重新生成部署密钥并把新公钥追加到服务器 `~/.ssh/authorized_keys`，更新 `DEPLOY_SSH_KEY` 后移除旧公钥；轮换 `DEMO_PASSWORD` 后重跑 workflow 重新构建前端。
+
+> 推送普通代码改动会重新构建并部署（上传约需半小时）；仅改文档可用带 `[skip ci]` 的 commit message 跳过本次自动部署。
 
 ## 9. 本次部署踩过的坑（留档）
 
@@ -258,6 +281,8 @@ bash /opt/localmind/shared/deploy.sh $id
 | **公网 80**：演示账号登录 | `code=0`，role=USER |
 | **公网 80**：`POST /api/v1/ai/chat` SSE | 132 事件 = 131 delta + done；真实 DeepSeek 文本 + 工具调用 |
 | **公网 80**：`/actuator/health`、`/swagger-ui/index.html` | 404（不对外暴露） |
+| **GitHub Actions**：Deploy run `51010514442` | ✅ 成功，线上 release `9e2f45f…`，4 容器 healthy |
+| **GitHub Actions**：CI run `51010514320` | ✅ 成功 |
 
 命令行完整输出见 `.devstack` 下的临时脚本（不入库）。
 
@@ -265,8 +290,8 @@ bash /opt/localmind/shared/deploy.sh $id
 
 - [x] 公网入口改用云防火墙默认放行的 80 端口，完成首页、登录页与 SSE 公网验证。
 - [ ] （可选）如需 `http://175.178.217.36:18080` 也对外可用，在腾讯云控制台额外放行 TCP 18080。
-- [ ] 配置 GitHub Deploy Secrets 并合并 `deploy` 分支（或手动触发 workflow）。
+- [x] 配置 GitHub Deploy Secrets 并合并 `deploy` 分支为 `main`；首次自动部署（run `51010514442`）成功。
+- [ ] 优化自动部署的 Upload release archive 耗时（当前约 32 分钟）。
 - [ ] 未做 HTTPS / 域名 / 备案；未开放 Elasticsearch（向量走内存，重启后需重建知识库索引）。
 - [ ] 备份只做了「产出成功」验证，未做恢复演练。
 - [ ] 线上未预置秒杀活动与知识库文档（可按 `docs/USAGE.md` 的商家流程创建）。
-- [ ] `deploy` 分支尚未合入 `main`；`main` 仍为 `550856c`。

@@ -21,7 +21,7 @@ class JwtServiceTest {
     /** 32 字节，正好满足 HS256 的最小密钥长度。 */
     private static final String SECRET_32_BYTES = "0123456789abcdef0123456789abcdef";
 
-    private static final LoginUser USER = new LoginUser(7L, "13800000000", "MERCHANT", "测试用户");
+    private static final LoginUser USER = new LoginUser(7L, "13600000000", "MERCHANT", "测试用户");
 
     @Test
     void shouldCreateAndParseAccessTokenWithRole() {
@@ -37,7 +37,7 @@ class JwtServiceTest {
         assertThat(parsed).isEqualTo(USER);
         assertThat(parsed.id()).isEqualTo(7L);
         assertThat(parsed.role()).isEqualTo("MERCHANT");
-        assertThat(parsed.phone()).isEqualTo("13800000000");
+        assertThat(parsed.phone()).isEqualTo("13600000000");
         assertThat(parsed.nickname()).isEqualTo("测试用户");
         assertThat(service.accessTtlSeconds()).isEqualTo(7200);
     }

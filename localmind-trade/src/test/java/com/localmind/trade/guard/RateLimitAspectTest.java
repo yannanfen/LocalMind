@@ -174,7 +174,7 @@ class RateLimitAspectTest {
     }
 
     private static void authenticateAs(Long userId) {
-        LoginUser principal = new LoginUser(userId, "13800000000", "USER", "tester");
+        LoginUser principal = new LoginUser(userId, "13600000000", "USER", "tester");
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
     }

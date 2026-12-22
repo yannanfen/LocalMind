@@ -28,6 +28,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-down.ps1
 
 ```powershell
 mvn -DskipTests package
+# 管理员初始账号没有默认值，首次启动前由你设置
+$env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
+$env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
 ```
 
@@ -36,11 +39,11 @@ java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
 ## 表结构
 
 启动时由 Flyway 执行 `localmind-bootstrap/src/main/resources/db/migration/V1__baseline.sql`（`CREATE TABLE IF NOT EXISTS`，空库与老库都可重复执行；老库先写 `baseline 0` 再跑 V1，已有数据不丢）。
-首次启动 `DataInitializer` 写入种子数据（检测到 admin 手机号即跳过）：
+首次启动 `DataInitializer` 写入种子数据（检测到管理员手机号即跳过；`SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 必填且无默认值；已有旧库请沿用首次种子时的管理员手机号）：
 
 | 角色 | 手机号 | 密码 |
 |---|---|---|
-| 管理员 | 13800000000 | Admin@123 |
+| 管理员 | 由你设置：`SEED_ADMIN_PHONE` | 由你设置：`SEED_ADMIN_PASSWORD`（无默认值） |
 | 商家 | 13900000001 | Merchant@123 |
 | 普通用户 | 13700000001 | User@12345 |
 

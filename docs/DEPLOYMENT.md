@@ -1,9 +1,9 @@
 # LocalMind 单机演示部署手册
 
-> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`，服务器本机链路全部验证通过。
-> **公网访问还差一步**：需在腾讯云控制台「轻量应用服务器 → 防火墙」添加 TCP `18080` 放行规则（详见[第 7 节](#7-公网访问与云防火墙)）。
+> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`。
+> 公网入口走 **80 端口**（云防火墙默认放行），已从开发机完成首页、登录与真实 AI SSE 的端到端验证；`18080` 仅保留为服务器本机备用入口。
 
-- 访问地址：<http://175.178.217.36:18080>（放行后）
+- 访问地址：<http://175.178.217.36>
 - 部署分支：`deploy`（基于 `main` 的 `550856c`）
 - 当前 release：`v1.2.0-20261222-1531`
 - 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
@@ -17,9 +17,9 @@
 
 ```text
 浏览器
-  │  http://175.178.217.36:18080
+  │  http://175.178.217.36  （80 端口）
   ▼
-Nginx（宿主机，监听 18080）
+Nginx（宿主机，监听 80 为公网入口，18080 为本机备用入口）
   ├─ /            → /opt/localmind/current/www（Vue3 构建产物，SPA 回退到 /index.html）
   ├─ /assets/     → 长缓存静态资源
   ├─ /api/        → 反向代理 http://127.0.0.1:18081 （proxy_buffering off，支持 SSE）
@@ -170,7 +170,7 @@ bash /opt/localmind/shared/deploy.sh $id
 [服务器] curl -s http://127.0.0.1:18081/actuator/health          # {"status":"UP"}
 [服务器] curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/   # 200（首页）
 [服务器] curl -s http://127.0.0.1:18080/api/v1/shops?page=1&size=1          # code=0
-[本机]   curl -s -o /dev/null -w '%{http_code}\n' http://175.178.217.36:18080/   # 200（云防火墙放行后）
+[本机]   curl -s -o /dev/null -w '%{http_code}\n' http://175.178.217.36/   # 200（公网 80）
 ```
 
 完整健康巡检脚本：`bash /opt/localmind/shared/healthcheck.sh`。
@@ -199,27 +199,24 @@ bash /opt/localmind/shared/deploy.sh $id
 
 - 凭据文件（开发机，仓库之外）：`S:\dsh_workplace\jianli\.localmind-deploy-credentials.txt`，含 MySQL、JWT、演示账号密码。
 - 线上种子密码与本地开发默认密码（`User@12345` / `Merchant@123` / `Admin@123`）**不同**；README「使用案例」中的默认密码仅适用于本地 dev。
-- 登录页的演示账号提示来自构建期变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`；本地构建不设置时只显示手机号、不显示密码。
+- 登录页的演示账号提示来自构建期变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`；不设置时生产构建不显示提示（本地 dev 模式回退到本地默认账号）。构建产物中登录页为独立 chunk `assets/LoginView-*.js`（当前 `LoginView-D94wCC_s.js`）。
 
 ## 7. 公网访问与云防火墙
 
-截至 2026-12-22 16:05（Asia/Shanghai）：
+截至 2026-12-22 16:15（Asia/Shanghai）：
 
-- 服务器本机：Nginx 200、`/actuator/health` UP、登录/店铺/秒杀/SSE 对话全部通过。
-- 开发机外网探测：`175.178.217.36:18080` 连接超时，80/443/8080 同样不可达；22 可达。
-- 宿主机 `ufw` 为 inactive；`iptables` 的 `INPUT` 默认 ACCEPT，`YJ-FIREWALL-INPUT` 链只对若干来源的 22 端口做 REJECT，**没有拦截 18080**。
+- 云防火墙只放行 80/22 等默认端口，`175.178.217.36:18080` 从公网超时（未放行）。
+- 按用户提示改用 **80 端口**：Nginx 增加 `listen 80 default_server; listen [::]:80 default_server;`（保留 18080 监听），`nginx -t` 通过并 reload；系统默认站点已禁用，无冲突。
+- 开发机公网验证：`GET http://175.178.217.36/` → 200（551 B）；`/seckill` → 200（SPA 回退）；`/assets/index-DUty16Ys.js` → 200（1,155,328 B）；店铺接口 → 200；登录 → `code=0`；`/actuator/health` 与 `/swagger-ui/index.html` 经公网 → 404（被 Nginx 隐藏）。
+- 公网 SSE：`POST /api/v1/ai/chat`（演示账号）→ 132 个事件（131 个 `delta` + `done`），真实 DeepSeek 生成商品推荐并调用优惠券工具。
+- 登录页演示账号提示：公网 `assets/LoginView-D94wCC_s.js` 含演示手机号与密码，主包引用该 chunk。
+- 无需再修改云防火墙；如希望 18080 也可用，可自行在控制台加 TCP 18080 放行规则。
 
-结论：需要在**腾讯云轻量应用服务器控制台 → 防火墙**添加规则：
-
-| 协议 | 端口 | 来源 | 备注 |
-|---|---|---|---|
-| TCP | 18080 | 0.0.0.0/0（或按需收窄） | LocalMind HTTP 演示入口 |
-
-放行后从任意网络访问 `http://175.178.217.36:18080/` 应返回 200。当前为纯 HTTP 演示，不提供 HTTPS，不要在演示环境提交真实个人信息。
+当前为纯 HTTP（80）演示，不提供 HTTPS，不要在演示环境提交真实个人信息。
 
 ## 8. CI/CD（可选，尚未启用）
 
-仓库新增 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：push 到 `main` 或手动触发时，构建后端 jar 与前端 dist → 通过 SSH `scp` 上传 → 在服务器解包并调用 `deploy.sh <commit-sha>` → 轮询公网首页 200。当前分支为 `deploy`，合并到 `main` 前需在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置：
+仓库新增 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：push 到 `main` 或手动触发时，构建后端 jar 与前端 dist → 通过 SSH `scp` 上传 → 在服务器解包并调用 `deploy.sh <commit-sha>` → 轮询公网 `http://$DEPLOY_HOST/` 首页 200。当前分支为 `deploy`，合并到 `main` 前需在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置：
 
 | Secret | 说明 |
 |---|---|
@@ -240,7 +237,7 @@ bash /opt/localmind/shared/deploy.sh $id
 5. **pwsh 需 danger-full-access**：工作区 ACL 授权失败时，主 Agent 的 shell 命令以完整权限运行；子 Agent 无该权限，因此统一由主 Agent 做构建/验证。
 6. **jar 被锁**：Windows 上运行中的 fat jar 会让 `mvn package` 的 repackage 失败；先停本机 app。
 
-## 10. 验收记录（服务器本机经 Nginx 127.0.0.1:18080）
+## 10. 验收记录（服务器本机 127.0.0.1:18080 + 开发机公网 80）
 
 | 检查 | 结果 |
 |---|---|
@@ -254,12 +251,20 @@ bash /opt/localmind/shared/deploy.sh $id
 | Actuator health（127.0.0.1:18081） | `{"status":"UP"}` |
 | 4 个容器 | 全部 healthy（app 启动 ~18 min 后实测） |
 | 备份脚本 | 成功，`localmind-20261222-160650.sql.gz` 8 KB |
+| **公网 80**：`GET /` | **200**（text/html，551 B） |
+| **公网 80**：`GET /seckill` | **200**（SPA 回退） |
+| **公网 80**：主包与登录页 chunk | 200（1,155,328 B / 含演示账号提示） |
+| **公网 80**：`GET /api/v1/shops?page=1&size=1` | 200，`code=0` |
+| **公网 80**：演示账号登录 | `code=0`，role=USER |
+| **公网 80**：`POST /api/v1/ai/chat` SSE | 132 事件 = 131 delta + done；真实 DeepSeek 文本 + 工具调用 |
+| **公网 80**：`/actuator/health`、`/swagger-ui/index.html` | 404（不对外暴露） |
 
 命令行完整输出见 `.devstack` 下的临时脚本（不入库）。
 
 ## 11. 待办与已知限制
 
-- [ ] 用户在腾讯云控制台放行 TCP 18080 后，从公网验证首页、登录页与 SSE。
+- [x] 公网入口改用云防火墙默认放行的 80 端口，完成首页、登录页与 SSE 公网验证。
+- [ ] （可选）如需 `http://175.178.217.36:18080` 也对外可用，在腾讯云控制台额外放行 TCP 18080。
 - [ ] 配置 GitHub Deploy Secrets 并合并 `deploy` 分支（或手动触发 workflow）。
 - [ ] 未做 HTTPS / 域名 / 备案；未开放 Elasticsearch（向量走内存，重启后需重建知识库索引）。
 - [ ] 备份只做了「产出成功」验证，未做恢复演练。

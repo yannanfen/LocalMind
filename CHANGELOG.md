@@ -8,7 +8,7 @@
 ### Added
 
 - **单机演示部署**（`deploy` 分支）：`deploy/docker-compose.prod.yml`（MySQL/Redis/Kafka/App，2C2G 资源限额）、
-  `deploy/nginx/localmind.http.conf`（18080 静态站 + `/api` 反代 + SSE 关闭缓冲）、
+  `deploy/nginx/localmind.http.conf`（80 公网入口 + 18080 备用：静态站 + `/api` 反代 + SSE 关闭缓冲）、
   `deploy/scripts/{deploy,rollback,healthcheck,backup-mysql}.sh`、`deploy/runtime.conf.example`、
   `.github/workflows/deploy.yml`（push main / 手动触发，待配置 Secrets）。
 - `docs/DEPLOYMENT.md`：架构、目录布局、手动发布/回滚、备份与健康巡检 cron、云防火墙、踩坑记录、验收结果。

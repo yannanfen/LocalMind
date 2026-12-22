@@ -112,7 +112,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           for i in $(seq 1 10); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$DEPLOY_HOST:18080/" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$DEPLOY_HOST/" || true)
             if [ "$code" = "200" ]; then echo "public endpoint OK"; exit 0; fi
             sleep 3
           done

@@ -1,11 +1,11 @@
 # LocalMind 单机演示部署手册
 
-> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`，`main` 分支已接入 GitHub Actions 自动部署。
+> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`（当前线上 `c715efb`），`main` 分支已接入 GitHub Actions 自动部署。
 > 公网入口走 **80 端口**（云防火墙默认放行），已从开发机完成首页、登录与真实 AI SSE 的端到端验证；`18080` 仅保留为服务器本机备用入口。
 
 - 访问地址：<http://175.178.217.36>
 - 部署分支：`main`（`.github/workflows/deploy.yml`，push 到 `main` 或手动触发）
-- 当前 release：`9e2f45fae2f71697ce76a36492c1b5596e09ef0e`（`/opt/localmind/current` 指向该目录；旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
+- 当前 release：`c715efbd06877e4ceef3b9a822b560ec35a3f653`（`/opt/localmind/current` 指向该目录；上一版 `9e2f45fae2f71697ce76a36492c1b5596e09ef0e` 与旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
 - 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
 - 演示账号：登录页只展示普通用户演示账号；管理员账号与其余凭据由部署者自行设置，只保存在服务器 `/opt/localmind/shared/localmind.conf`（chmod 600，**仓库之外**）
 
@@ -55,8 +55,9 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 
 ```text
 /opt/localmind/
-├─ current -> releases/9e2f45fae2f7169…          # 当前版本软链（commit SHA），发布/回滚只切它
+├─ current -> releases/c715efbd06877e4…          # 当前版本软链（commit SHA），发布/回滚只切它
 ├─ releases/
+│  ├─ c715efbd06877e4ceef3b9a822b560ec35a3f653/  # 当前：移除管理员默认凭据的安全修复
 │  ├─ 9e2f45fae2f71697ce76a36492c1b5596e09ef0e/
 │  ├─ v1.2.0-20261222-1531/                     # 旧手工发布版本，保留用于回滚
 │     ├─ app.jar                                # localmind-bootstrap-1.2.0.jar（fat jar）
@@ -236,6 +237,16 @@ bash /opt/localmind/shared/deploy.sh $id
 - CI run `51010514320` ✅；服务器 `/opt/localmind/current` → `releases/9e2f45fae2f71697ce76a36492c1b5596e09ef0e`，4 个容器 healthy
 - 后续可优化上传体积/缓存依赖以缩短部署时间（未做）
 
+安全修复发布记录（2026-12-22，`c715efb`）：
+
+- 提交 `c715efbd06877e4ceef3b9a822b560ec35a3f653`：移除管理员默认手机号/密码，启用种子数据时必须由部署者提供 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD`；新增 `docs/AI_DEPLOY_PROMPT.md` 与 `DataInitializerTest`。
+- CI run `51072895937` ✅：backend（`mvn verify`）、frontend（`npm test + build`）、compose（构建 + smoke，使用 CI 随机生成的管理员密码）全部通过。
+- Deploy run `51072895838`：`Build backend jar` / `Build frontend dist` 成功；`Upload release archive` 从 13:45:45Z 起约 40 分钟只上传了约 30 MB（约 12 KB/s，前一次为 60–90 KB/s），预计仍需数小时，因此**取消了该 run**（结论 `cancelled`），未产生发布。
+- 本次改用本机上传同一提交的归档（135.9 MB `scp` 27.5 秒）并调用服务器上同一个 `deploy.sh` 发布 `c715efb…`：`current` 切换成功，4 个容器 healthy，`/actuator/health` UP。
+- 发布前同步了服务器运行时配置（均留下 `*.pre-seed-phone.bak` 备份）：`/opt/localmind/shared/localmind.conf` 增加 `SEED_ADMIN_PHONE`（沿用线上已有管理员手机号，`chmod 600`），`/opt/localmind/shared/docker-compose.prod.yml` 增加 `SEED_ADMIN_PHONE` 映射（Deploy 工作流只上传 `app.jar + www`，不会自动同步 compose，需手动保持一致）。
+- 线上验证：使用服务器配置中的现有管理员凭据登录成功（`code=0`、`role=ADMIN`）；旧的默认管理员密码登录返回 HTTP 401；公网首页 200。凭据未写入仓库或文档。
+- 待优化：GitHub runner → 腾讯云的上传速度不稳定且当前方案无断点续传；慢时可取消 run 后从本机 `scp` 归档并调用同一 `deploy.sh`，长期可改对象存储/预签名 URL 或服务器拉取制品。
+
 GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 
 | Secret | 说明 |
@@ -283,6 +294,9 @@ GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 | **公网 80**：`/actuator/health`、`/swagger-ui/index.html` | 404（不对外暴露） |
 | **GitHub Actions**：Deploy run `51010514442` | ✅ 成功，线上 release `9e2f45f…`，4 容器 healthy |
 | **GitHub Actions**：CI run `51010514320` | ✅ 成功 |
+| **GitHub Actions**：CI run `51072895937`（`c715efb`） | ✅ 三个 job 全部成功（含 Compose 随机管理员凭据 smoke） |
+| **GitHub Actions**：Deploy run `51072895838`（`c715efb`） | ⚠️ 构建成功，上传过慢被取消；改用本机 `scp` + 同一 `deploy.sh` 成功发布 `c715efb…`，4 容器 healthy |
+| **公网 80**：管理员登录（`c715efb`） | `code=0`、`role=ADMIN`（使用部署时配置的现有管理员凭据）；旧默认管理员凭据 401 |
 
 命令行完整输出见 `.devstack` 下的临时脚本（不入库）。
 
@@ -291,7 +305,8 @@ GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 - [x] 公网入口改用云防火墙默认放行的 80 端口，完成首页、登录页与 SSE 公网验证。
 - [ ] （可选）如需 `http://175.178.217.36:18080` 也对外可用，在腾讯云控制台额外放行 TCP 18080。
 - [x] 配置 GitHub Deploy Secrets 并合并 `deploy` 分支为 `main`；首次自动部署（run `51010514442`）成功。
-- [ ] 优化自动部署的 Upload release archive 耗时（当前约 32 分钟）。
+- [x] 安全修复 `c715efb` 上线：管理员无默认凭据，现有管理员仍可登录，旧默认密码 401。
+- [ ] 优化自动部署的 Upload release archive 耗时（首次约 32 分钟；2026-12-22 晚再次运行速度降到约 12 KB/s，已取消并改本机上传）；长期方案：对象存储/预签名 URL/断点续传。
 - [ ] 未做 HTTPS / 域名 / 备案；未开放 Elasticsearch（向量走内存，重启后需重建知识库索引）。
 - [ ] 备份只做了「产出成功」验证，未做恢复演练。
 - [ ] 线上未预置秒杀活动与知识库文档（可按 `docs/USAGE.md` 的商家流程创建）。

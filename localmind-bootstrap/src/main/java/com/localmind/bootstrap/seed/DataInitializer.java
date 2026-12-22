@@ -12,6 +12,7 @@ import com.localmind.trade.user.entity.User;
 import com.localmind.trade.user.mapper.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,6 +25,8 @@ import java.math.BigDecimal;
 /**
  * 本地开发种子数据，幂等：只检测 admin 手机号是否存在。
  * 生产环境请设置 localmind.seed.enabled=false。
+ * 演示部署时三个种子账号的初始密码可用环境变量注入：
+ * SEED_ADMIN_PASSWORD / SEED_MERCHANT_PASSWORD / SEED_USER_PASSWORD。
  */
 @Component
 @ConditionalOnProperty(name = "localmind.seed.enabled", havingValue = "true", matchIfMissing = true)
@@ -40,14 +43,23 @@ public class DataInitializer implements ApplicationRunner {
     private final ShopMapper shopMapper;
     private final ProductMapper productMapper;
     private final PasswordEncoder passwordEncoder;
+    private final String adminPassword;
+    private final String merchantPassword;
+    private final String userPassword;
 
     public DataInitializer(UserMapper userMapper, MerchantMapper merchantMapper, ShopMapper shopMapper,
-                           ProductMapper productMapper, PasswordEncoder passwordEncoder) {
+                           ProductMapper productMapper, PasswordEncoder passwordEncoder,
+                           @Value("${localmind.seed.admin-password:Admin@123}") String adminPassword,
+                           @Value("${localmind.seed.merchant-password:Merchant@123}") String merchantPassword,
+                           @Value("${localmind.seed.user-password:User@12345}") String userPassword) {
         this.userMapper = userMapper;
         this.merchantMapper = merchantMapper;
         this.shopMapper = shopMapper;
         this.productMapper = productMapper;
         this.passwordEncoder = passwordEncoder;
+        this.adminPassword = adminPassword;
+        this.merchantPassword = merchantPassword;
+        this.userPassword = userPassword;
     }
 
     @Override
@@ -58,9 +70,9 @@ public class DataInitializer implements ApplicationRunner {
             return;
         }
 
-        seedUser(ADMIN_PHONE, "Admin@123", "平台管理员", TradeStatus.ROLE_ADMIN);
-        User merchantUser = seedUser(MERCHANT_PHONE, "Merchant@123", "阿香米线店长", TradeStatus.ROLE_MERCHANT);
-        seedUser(USER_PHONE, "User@12345", "测试用户", TradeStatus.ROLE_USER);
+        seedUser(ADMIN_PHONE, adminPassword, "平台管理员", TradeStatus.ROLE_ADMIN);
+        User merchantUser = seedUser(MERCHANT_PHONE, merchantPassword, "阿香米线店长", TradeStatus.ROLE_MERCHANT);
+        seedUser(USER_PHONE, userPassword, "测试用户", TradeStatus.ROLE_USER);
 
         Merchant merchant = new Merchant();
         merchant.setUserId(merchantUser.getId());

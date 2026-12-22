@@ -31,6 +31,12 @@ const form = reactive<AuthForm>({
 
 const isRegister = computed(() => mode.value === 'register')
 
+// 演示部署的普通用户账号提示：构建时由 VITE_DEMO_PHONE / VITE_DEMO_PASSWORD 注入；
+// 开发模式回退到本地种子账号，生产构建未注入时不显示，避免泄露过期密码。
+const demoPhone = import.meta.env.VITE_DEMO_PHONE ?? (import.meta.env.DEV ? '13700000001' : '')
+const demoPassword = import.meta.env.VITE_DEMO_PASSWORD ?? (import.meta.env.DEV ? 'User@12345' : '')
+const showDemoHint = computed(() => Boolean(demoPhone && demoPassword))
+
 const rules = computed<FormRules>(() => {
   const next: FormRules = {
     phone: [
@@ -199,7 +205,7 @@ async function handleSubmit(): Promise<void> {
         </el-button>
       </el-form>
 
-      <p class="login-hint">演示账号：13700000001 / User@12345</p>
+      <p v-if="showDemoHint" class="login-hint">演示账号：{{ demoPhone }} / {{ demoPassword }}</p>
     </div>
   </div>
 </template>

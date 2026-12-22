@@ -8,6 +8,9 @@
 
 **当前版本：v1.2.0**（AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
 
+> 🌐 **在线演示**：<http://175.178.217.36>（腾讯云 2C2G 单机，v1.2.0 已部署，登录页展示演示账号；80 端口已公网验证）。
+> 部署与运维细节见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
 ## 项目状态
 
 | 阶段 | 内容 | 状态 |
@@ -19,7 +22,7 @@
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
-后端 503 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
+后端 563 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -50,6 +53,8 @@ LocalMind 不是「上传 PDF 再问答」的 RAG 套壳，而是把 AI 放进�
 ## 使用案例
 
 四个能直接跑通的端到端场景（完整命令与「执行位置」见 [docs/USAGE.md](docs/USAGE.md#46-端到端使用案例)）。
+
+> 下面示例中的密码是**本地 dev 默认值**；在线演示环境使用随机种子密码，登录页会自动填充演示账号，其他角色凭据见部署手册。
 
 **1. 用户点单：浏览 → 下单 → 取消回补**
 
@@ -108,7 +113,7 @@ flowchart LR
 | 前端 | Vue 3.5 + Vite 6 + TypeScript + Element Plus |
 | 可观测 | Micrometer + Prometheus + Grafana |
 | 测试 | JUnit 5 + Mockito + ArchUnit + Vitest + JMeter |
-| 部署 | Docker Compose / Windows 便携栈 |
+| 部署 | Nginx + Docker Compose 单机演示（4 容器）/ 本地 Windows 便携栈 |
 
 ## 快速开始
 
@@ -239,15 +244,20 @@ localmind/
 ├─ localmind-bootstrap/
 ├─ localmind-web/
 ├─ deploy/
-│  └─ docker-compose.yml
+│  ├─ docker-compose.yml
+│  ├─ docker-compose.prod.yml   # 2C2G 单机演示编排
+│  ├─ nginx/localmind.http.conf
+│  ├─ scripts/                  # deploy / rollback / healthcheck / backup
+│  └─ runtime.conf.example
 ├─ docs/
 │  ├─ adr/
 │  ├─ dev/local-stack.md
+│  ├─ DEPLOYMENT.md
 │  ├─ screenshots/
 │  └─ benchmark/report.md
 ├─ benchmark/              # JMeter 脚本与压测说明
 ├─ scripts/                # 本地依赖、冒烟脚本
-├─ .github/workflows/ci.yml
+├─ .github/workflows/{ci.yml,deploy.yml}
 └─ README.md
 ```
 
@@ -259,11 +269,12 @@ localmind/
 | W2 | 秒杀 + 缓存 + Kafka + 压测基线 | ✅ |
 | W3 | RAG + Agent + SSE + 聊天页 | ✅ |
 | W4 | 语音（可选）+ 可观测 + 复测 + 开源 | ✅ |
-| W5 | buffer：修 bug、补测试、在线部署（可选） | ✅ 本地完成 |
+| W5 | buffer：修 bug、补测试、在线部署 | ✅ 已部署单机演示（云防火墙放行后公网可访问） |
 
 ## 文档
 
 - [使用文档（命令 + 执行位置）](docs/USAGE.md)
+- [部署手册（腾讯云单机演示、运维、回滚、CI/CD）](docs/DEPLOYMENT.md)
 - [优化路线（v1.1–v1.4）](docs/OPTIMIZATION.md)
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)

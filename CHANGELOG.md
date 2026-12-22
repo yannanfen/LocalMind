@@ -3,6 +3,22 @@
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **单机演示部署**（`deploy` 分支）：`deploy/docker-compose.prod.yml`（MySQL/Redis/Kafka/App，2C2G 资源限额）、
+  `deploy/nginx/localmind.http.conf`（80 公网入口 + 18080 备用：静态站 + `/api` 反代 + SSE 关闭缓冲）、
+  `deploy/scripts/{deploy,rollback,healthcheck,backup-mysql}.sh`、`deploy/runtime.conf.example`、
+  `.github/workflows/deploy.yml`（push main / 手动触发，待配置 Secrets）。
+- `docs/DEPLOYMENT.md`：架构、目录布局、手动发布/回滚、备份与健康巡检 cron、云防火墙、踩坑记录、验收结果。
+- 演示环境可注入的前端变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`（仅构建期，不提交密码）。
+- 种子账号密码可通过 `SEED_ADMIN_PASSWORD` / `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` 覆盖（本地 dev 默认值不变）。
+
+### Changed
+
+- README 增加在线演示入口、部署手册链接、部署相关目录结构。
+
 ## [1.2.0] - 2026-12-06
 
 AI 真实链路版本：DeepSeek 真实对话跑通，知识库与实时工具双通道并存，token 预算可观测、可拦截，真实 API 评测 10/10。

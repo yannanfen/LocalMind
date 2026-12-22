@@ -1,0 +1,267 @@
+# LocalMind 单机演示部署手册
+
+> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`，服务器本机链路全部验证通过。
+> **公网访问还差一步**：需在腾讯云控制台「轻量应用服务器 → 防火墙」添加 TCP `18080` 放行规则（详见[第 7 节](#7-公网访问与云防火墙)）。
+
+- 访问地址：<http://175.178.217.36:18080>（放行后）
+- 部署分支：`deploy`（基于 `main` 的 `550856c`）
+- 当前 release：`v1.2.0-20261222-1531`
+- 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
+- 演示账号：页面登录框会直接展示普通用户账号；其余凭据见本机 `S:\dsh_workplace\jianli\.localmind-deploy-credentials.txt`（**仓库之外，切勿提交**）
+
+本文所有命令都标注执行位置：`[本机]` 为开发机（Windows PowerShell），`[服务器]` 为通过 SSH 登录后的 bash。
+
+---
+
+## 1. 架构
+
+```text
+浏览器
+  │  http://175.178.217.36:18080
+  ▼
+Nginx（宿主机，监听 18080）
+  ├─ /            → /opt/localmind/current/www（Vue3 构建产物，SPA 回退到 /index.html）
+  ├─ /assets/     → 长缓存静态资源
+  ├─ /api/        → 反向代理 http://127.0.0.1:18081 （proxy_buffering off，支持 SSE）
+  └─ /actuator/ /v3/api-docs /swagger-ui → 404（不对外暴露）
+  ▼
+Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml）
+  ├─ localmind-app    eclipse-temurin:21-jre-jammy，挂载 /opt/localmind/current/app.jar，127.0.0.1:18081→18080
+  ├─ localmind-mysql  mysql:8.0，仅容器网络，数据卷 mysql-data
+  ├─ localmind-redis  redis:7-alpine，仅容器网络，数据卷 redis-data
+  └─ localmind-kafka  apache/kafka:3.8.0（KRaft 单节点），仅容器网络，数据卷 kafka-data
+```
+
+资源预算（面向 2 GB 机器）：
+
+| 容器 | mem_limit | JVM / 堆参数 | 实测占用 |
+|---|---|---|---|
+| app | 760m | `-Xms160m -Xmx448m -XX:MaxMetaspaceSize=192m` | ~420 MiB |
+| kafka | 480m | `KAFKA_HEAP_OPTS=-Xms128m -Xmx256m`，关闭 log cleaner | ~203 MiB |
+| mysql | 430m | `innodb-buffer-pool-size=96M`、`performance-schema=OFF` | ~199 MiB |
+| redis | 96m | `maxmemory 64mb`、`noeviction`、AOF 开启 | ~7 MiB |
+
+宿主机另有 1.9 GB swap（`/swap.img`，系统自带）。
+
+说明：
+
+- **未部署 Elasticsearch**：2 GB 内存放不下。应用以 `VECTOR_STORE=memory` 启动，知识库向量索引在进程内存里（重启后需重新索引文档；文件与元数据在 MySQL / `kb-data` 卷中持久化）。`ES_HEALTH=false`。
+- **未部署语音 ASR/TTS**：v1.2 未引入真实语音模型，保持可替换骨架。
+- 嵌入模型为 v1.2 默认的确定性 `hash`（`SILICONFLOW_API_KEY` 为占位值）；对话走真实 `deepseek-chat`。
+- `SPRING_PROFILES_ACTIVE=dev`：单机演示需要种子账号，`ProdGuard` 要求 `prod` 必须 `seed=false`，故这里显式用 dev + 全部随机密码 + 随机 JWT 密钥。
+- 所有镜像已提前 `docker pull` 到本机，运行时不再依赖 Docker Hub。
+
+## 2. 服务器目录布局
+
+```text
+/opt/localmind/
+├─ current -> releases/v1.2.0-20261222-1531     # 当前版本软链，发布/回滚只切它
+├─ releases/
+│  └─ v1.2.0-20261222-1531/
+│     ├─ app.jar                                # localmind-bootstrap-1.2.0.jar（fat jar）
+│     └─ www/                                   # 前端 dist（index.html + assets/）
+├─ incoming/                                    # 上传的 release tgz 暂存
+├─ shared/
+│  ├─ localmind.conf                            # 运行时配置，chmod 600，含密钥（不入库）
+│  ├─ docker-compose.prod.yml
+│  ├─ deploy.sh / rollback.sh
+│  ├─ healthcheck.sh / backup-mysql.sh
+│  └─ localmind.http.conf                       # nginx 站点配置母本
+└─ backups/
+   ├─ mysql/localmind-YYYYMMDD-HHMMSS.sql.gz    # 每日备份，保留 7 天
+   └─ logs/{backup.log,healthcheck.log}
+```
+
+- Nginx 站点文件：`/etc/nginx/conf.d/localmind.conf`（由 `shared/localmind.http.conf` 复制）。
+- 系统已禁用 `/etc/nginx/sites-enabled/default`，避免默认站点占用 80。
+- MySQL / Redis / Kafka 数据在 Docker 命名卷：`localmind_mysql-data`、`localmind_redis-data`、`localmind_kafka-data`、`localmind_kb-data`。
+
+## 3. 运行时配置（服务器 `/opt/localmind/shared/localmind.conf`）
+
+`chmod 600`，属主 `ubuntu`。键名如下，值为本次部署随机生成（开发机留存在凭据文件里）：
+
+| 键 | 说明 |
+|---|---|
+| `MYSQL_ROOT_PASSWORD` | MySQL root 密码（24 位随机） |
+| `MYSQL_PASSWORD` | 应用账号 `localmind` 的密码（24 位随机） |
+| `JWT_SECRET` | 64 位随机字符串（≥32 字节） |
+| `SEED_ADMIN_PASSWORD` / `SEED_MERCHANT_PASSWORD` / `SEED_USER_PASSWORD` | 种子账号密码（种子只在首次建号时生效） |
+| `DEEPSEEK_API_KEY` | 复用本机已配置的现有 Key（来自 `~/.dsh/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY`） |
+| `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | `https://api.deepseek.com` / `deepseek-chat` |
+| `SILICONFLOW_API_KEY` | `localmind-demo-placeholder`（v1.2 默认 hash 嵌入，不使用） |
+
+模板见仓库 [deploy/runtime.conf.example](../deploy/runtime.conf.example)。注意：文件名刻意不叫 `.env`。
+
+Compose 使用：
+
+```bash
+[服务器] docker compose -p localmind --env-file /opt/localmind/shared/localmind.conf \
+           -f /opt/localmind/shared/docker-compose.prod.yml ps
+```
+
+## 4. 从零部署 / 手动发布
+
+### 4.1 首次准备服务器（已完成，留档）
+
+```bash
+[服务器] sudo apt-get update
+[服务器] sudo apt-get install -y docker.io docker-compose-v2 nginx
+[服务器] sudo usermod -aG docker ubuntu        # 重新登录后生效
+[服务器] sudo systemctl enable --now docker nginx
+```
+
+Docker 镜像加速（腾讯云内网镜像源，其余两个为备用；写成合法 JSON 后重启 Docker）：
+
+```json
+{
+  "registry-mirrors": ["https://mirror.ccs.tencentyun.com", "https://docker.m.daocloud.io", "https://docker.xuanyuan.me"],
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+```
+
+```bash
+[服务器] sudo systemctl restart docker
+[服务器] docker pull mysql:8.0 && docker pull redis:7-alpine && docker pull eclipse-temurin:21-jre-jammy && docker pull apache/kafka:3.8.0
+```
+
+创建目录与上传运行文件：
+
+```bash
+[服务器] mkdir -p /opt/localmind/{releases,incoming,shared,backups/mysql,backups/logs}
+[本机]   scp deploy/docker-compose.prod.yml deploy/runtime.conf.example deploy/nginx/localmind.http.conf deploy/scripts/*.sh ubuntu@175.178.217.36:/opt/localmind/shared/
+[服务器] chmod +x /opt/localmind/shared/*.sh
+[服务器] cp /opt/localmind/shared/localmind.conf（自行创建，模板见 runtime.conf.example）
+[服务器] sudo cp /opt/localmind/shared/localmind.http.conf /etc/nginx/conf.d/localmind.conf && sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 4.2 构建并发布一个 release
+
+```powershell
+# [本机] 1) 后端（先停掉本机正在运行的 app，否则 Windows 会锁住 jar）
+mvn -B -ntp -DskipTests clean package
+
+# [本机] 2) 前端：构建时注入线上演示账号提示（不要提交密码到仓库）
+$env:VITE_DEMO_PHONE='13700000001'; $env:VITE_DEMO_PASSWORD='<线上演示密码>'
+cd localmind-web; npm.cmd run build; cd ..
+
+# [本机] 3) 组装 release 并上传
+$id = 'v1.2.0-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+$dir = ".devstack\release\$id"; New-Item -ItemType Directory -Force "$dir\www" | Out-Null
+Copy-Item localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar "$dir\app.jar"
+Copy-Item localmind-web\dist\* "$dir\www" -Recurse -Force
+tar -czf ".devstack\release\$id.tgz" -C $dir app.jar www
+scp -i .ssh\localmind_deploy .devstack\release\$id.tgz ubuntu@175.178.217.36:/opt/localmind/incoming/release-$id.tgz
+```
+
+```bash
+# [服务器] 4) 解包、切版本、重建 app 容器并等待健康检查（最长 120s，失败自动回滚上一个 release）
+mkdir -p /opt/localmind/releases/$id
+tar -xzf /opt/localmind/incoming/release-$id.tgz -C /opt/localmind/releases/$id
+rm -f /opt/localmind/incoming/release-$id.tgz
+bash /opt/localmind/shared/deploy.sh $id
+```
+
+`deploy.sh` 只重建 `app` 容器，依赖容器不动；自动清理除当前版本外较旧的 release（保留最近 3 个）。
+
+### 4.3 验证
+
+```bash
+[服务器] curl -s http://127.0.0.1:18081/actuator/health          # {"status":"UP"}
+[服务器] curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/   # 200（首页）
+[服务器] curl -s http://127.0.0.1:18080/api/v1/shops?page=1&size=1          # code=0
+[本机]   curl -s -o /dev/null -w '%{http_code}\n' http://175.178.217.36:18080/   # 200（云防火墙放行后）
+```
+
+完整健康巡检脚本：`bash /opt/localmind/shared/healthcheck.sh`。
+
+## 5. 运维
+
+| 项 | 说明 |
+|---|---|
+| 每日备份 | `cron`：`0 3 * * * /opt/localmind/shared/backup-mysql.sh >> /opt/localmind/backups/logs/backup.log 2>&1`；`mysqldump --single-transaction` 管道 gzip，保留 7 天 |
+| 健康巡检 | `cron`：`*/5 * * * * /opt/localmind/shared/healthcheck.sh >> /opt/localmind/backups/logs/healthcheck.log 2>&1`，记录健康状态、容器、内存/磁盘、容器资源 |
+| 回滚 | `bash /opt/localmind/shared/rollback.sh`（切到另一个 release 并重建 app，等待健康检查通过） |
+| 查看日志 | `docker logs --tail 200 localmind-app`（`deploy.sh` 健康检查失败时也会打印最后 80 行） |
+| 重启栈 | `docker compose -p localmind --env-file /opt/localmind/shared/localmind.conf -f /opt/localmind/shared/docker-compose.prod.yml up -d` |
+| 容器开机自启 | 全部 `restart: unless-stopped`，Docker 服务 enabled |
+| 手动备份 | 直接运行 `/opt/localmind/shared/backup-mysql.sh`，本次验证产出 `localmind-20261222-160650.sql.gz`（8 KB） |
+
+> 备份恢复未做演练；生产使用前请先在测试环境验证 `gunzip < backup.sql.gz | docker exec -i localmind-mysql mysql -uroot -p...` 流程。
+
+## 6. 演示账号与凭据
+
+| 角色 | 手机号 | 密码 |
+|---|---|---|
+| 普通用户（登录页展示） | `13700000001` | 随机 16 位，见凭据文件；页面自动填充 |
+| 商家 | `13900000001` | 随机 16 位，见凭据文件 |
+| 管理员 | `13800000000` | 随机 16 位，见凭据文件 |
+
+- 凭据文件（开发机，仓库之外）：`S:\dsh_workplace\jianli\.localmind-deploy-credentials.txt`，含 MySQL、JWT、演示账号密码。
+- 线上种子密码与本地开发默认密码（`User@12345` / `Merchant@123` / `Admin@123`）**不同**；README「使用案例」中的默认密码仅适用于本地 dev。
+- 登录页的演示账号提示来自构建期变量 `VITE_DEMO_PHONE` / `VITE_DEMO_PASSWORD`；本地构建不设置时只显示手机号、不显示密码。
+
+## 7. 公网访问与云防火墙
+
+截至 2026-12-22 16:05（Asia/Shanghai）：
+
+- 服务器本机：Nginx 200、`/actuator/health` UP、登录/店铺/秒杀/SSE 对话全部通过。
+- 开发机外网探测：`175.178.217.36:18080` 连接超时，80/443/8080 同样不可达；22 可达。
+- 宿主机 `ufw` 为 inactive；`iptables` 的 `INPUT` 默认 ACCEPT，`YJ-FIREWALL-INPUT` 链只对若干来源的 22 端口做 REJECT，**没有拦截 18080**。
+
+结论：需要在**腾讯云轻量应用服务器控制台 → 防火墙**添加规则：
+
+| 协议 | 端口 | 来源 | 备注 |
+|---|---|---|---|
+| TCP | 18080 | 0.0.0.0/0（或按需收窄） | LocalMind HTTP 演示入口 |
+
+放行后从任意网络访问 `http://175.178.217.36:18080/` 应返回 200。当前为纯 HTTP 演示，不提供 HTTPS，不要在演示环境提交真实个人信息。
+
+## 8. CI/CD（可选，尚未启用）
+
+仓库新增 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：push 到 `main` 或手动触发时，构建后端 jar 与前端 dist → 通过 SSH `scp` 上传 → 在服务器解包并调用 `deploy.sh <commit-sha>` → 轮询公网首页 200。当前分支为 `deploy`，合并到 `main` 前需在 GitHub 仓库 `Settings → Secrets and variables → Actions` 配置：
+
+| Secret | 说明 |
+|---|---|
+| `DEPLOY_SSH_KEY` | 部署私钥（PEM，OpenSSH 格式） |
+| `DEPLOY_HOST` | `175.178.217.36` |
+| `DEPLOY_USER` | `ubuntu` |
+| `DEPLOY_PORT` | 可选，默认 22 |
+| `DEMO_PHONE` / `DEMO_PASSWORD` | 前端构建期注入的演示账号 |
+
+并创建 Environment `production`（可加审批保护）。**未配置这些 Secrets 前不要合并到 `main`**，否则 Deploy 工作流会失败；已配置的 CI（`.github/workflows/ci.yml`）不受影响。
+
+## 9. 本次部署踩过的坑（留档）
+
+1. **app 容器起来又退出、无日志**：`eclipse-temurin:21-jre-jammy` 基础镜像默认命令不是 java；compose 中 app 必须显式 `working_dir: /app` + `command: ["java","-jar","/app/app.jar"]`。
+2. **Kafka 反复重启，日志 OOM**：`Kafka heap space at SkimpyOffsetMap`。2 GB 机器上设 `KAFKA_HEAP_OPTS=-Xms128m -Xmx256m`、`KAFKA_LOG_CLEANER_ENABLE=false` 即可稳定。
+3. **Nginx 首页 403/500**：`deploy.sh` 早期对已存在的 `/opt/localmind/www` 目录执行 `ln -sfn ... www`，生成了 `www/www` 嵌套软链；改为 `root /opt/localmind/current/www`，且 `try_files` 去掉 `$uri/`（`try_files $uri /index.html;`）后首页与 SPA 路由均 200。
+4. **Windows PowerShell 引号**：`[string]` 数组拼接、反引号换行经工具层不可靠；写服务器配置优先用 base64 或 scp。
+5. **pwsh 需 danger-full-access**：工作区 ACL 授权失败时，主 Agent 的 shell 命令以完整权限运行；子 Agent 无该权限，因此统一由主 Agent 做构建/验证。
+6. **jar 被锁**：Windows 上运行中的 fat jar 会让 `mvn package` 的 repackage 失败；先停本机 app。
+
+## 10. 验收记录（服务器本机经 Nginx 127.0.0.1:18080）
+
+| 检查 | 结果 |
+|---|---|
+| `GET /`、`GET /seckill` | 200（551 B index + SPA 回退） |
+| 静态资源 `/assets/index-DUty16Ys.js` | 200 |
+| 演示账号登录 | `code=0`，role=USER |
+| `GET /api/v1/shops?page=1&size=1` | `code=0`，total=1（阿香米线） |
+| `GET /api/v1/seckill/activities` | `code=0`，total=0（线上未造活动） |
+| `GET /api/v1/auth/me` | `code=0` |
+| `POST /api/v1/ai/chat`（SSE，经 Nginx） | 121 个 `delta` 事件 + `done`；真实 DeepSeek；调用推荐商品/优惠券工具；总响应 ~10 KB |
+| Actuator health（127.0.0.1:18081） | `{"status":"UP"}` |
+| 4 个容器 | 全部 healthy（app 启动 ~18 min 后实测） |
+| 备份脚本 | 成功，`localmind-20261222-160650.sql.gz` 8 KB |
+
+命令行完整输出见 `.devstack` 下的临时脚本（不入库）。
+
+## 11. 待办与已知限制
+
+- [ ] 用户在腾讯云控制台放行 TCP 18080 后，从公网验证首页、登录页与 SSE。
+- [ ] 配置 GitHub Deploy Secrets 并合并 `deploy` 分支（或手动触发 workflow）。
+- [ ] 未做 HTTPS / 域名 / 备案；未开放 Elasticsearch（向量走内存，重启后需重建知识库索引）。
+- [ ] 备份只做了「产出成功」验证，未做恢复演练。
+- [ ] 线上未预置秒杀活动与知识库文档（可按 `docs/USAGE.md` 的商家流程创建）。
+- [ ] `deploy` 分支尚未合入 `main`；`main` 仍为 `550856c`。

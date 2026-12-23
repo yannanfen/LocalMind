@@ -7,9 +7,11 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -33,6 +35,9 @@ import java.util.Set;
 @ConditionalOnProperty(name = "localmind.ai.vector-store", havingValue = "memory", matchIfMissing = true)
 public class MemoryBm25Searcher implements Bm25Searcher {
 
+    /** 平台通用知识库分块的 shopId：查询任一门店时一并纳入，便于回答下单/优惠券/秒杀等平台规则。 */
+    private static final long PLATFORM_SHOP_ID = 0L;
+
     private final MemoryKbIndexService indexService;
 
     public MemoryBm25Searcher(MemoryKbIndexService indexService) {
@@ -48,8 +53,21 @@ public class MemoryBm25Searcher implements Bm25Searcher {
         if (terms.isEmpty()) {
             return List.of();
         }
-        List<ScoredChunk> hits = new ArrayList<>();
+        Map<Long, IndexedChunk> candidates = new LinkedHashMap<>();
         for (IndexedChunk chunk : indexService.chunksOfShop(shopId)) {
+            if (chunk != null && chunk.chunkId() != null) {
+                candidates.putIfAbsent(chunk.chunkId(), chunk);
+            }
+        }
+        if (shopId != PLATFORM_SHOP_ID) {
+            for (IndexedChunk chunk : indexService.chunksOfShop(PLATFORM_SHOP_ID)) {
+                if (chunk != null && chunk.chunkId() != null) {
+                    candidates.putIfAbsent(chunk.chunkId(), chunk);
+                }
+            }
+        }
+        List<ScoredChunk> hits = new ArrayList<>();
+        for (IndexedChunk chunk : candidates.values()) {
             ScoredChunk hit = scoreChunk(chunk, terms);
             if (hit != null) {
                 hits.add(hit);

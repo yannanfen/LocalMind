@@ -8,7 +8,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * memory 模式下的 KNN 检索（VR-06）：把查询文本向量化后，在内存索引里按余弦相似度取 topN。
@@ -30,6 +32,9 @@ import java.util.List;
 @ConditionalOnProperty(name = "localmind.ai.vector-store", havingValue = "memory", matchIfMissing = true)
 public class MemoryKnnSearcher implements KnnSearcher {
 
+    /** 平台通用知识库分块的 shopId：查询任一门店时一并纳入，并在合并后按 chunkId 去重。 */
+    private static final long PLATFORM_SHOP_ID = 0L;
+
     private final KbIndexService indexService;
 
     private final EmbeddingClient embeddingClient;
@@ -48,17 +53,34 @@ public class MemoryKnnSearcher implements KnnSearcher {
         if (vectors == null || vectors.isEmpty() || vectors.get(0) == null || vectors.get(0).length == 0) {
             return List.of();
         }
-        List<IndexedChunk> hits = indexService.searchByVector(shopId, vectors.get(0), limit);
-        if (hits == null || hits.isEmpty()) {
+        float[] queryVector = vectors.get(0);
+        Map<Long, IndexedChunk> merged = new LinkedHashMap<>();
+        addHits(merged, indexService.searchByVector(shopId, queryVector, limit));
+        if (shopId != PLATFORM_SHOP_ID) {
+            addHits(merged, indexService.searchByVector(PLATFORM_SHOP_ID, queryVector, limit));
+        }
+        if (merged.isEmpty()) {
             return List.of();
         }
-        List<ScoredChunk> scored = new ArrayList<>(hits.size());
-        for (IndexedChunk hit : hits) {
+        List<ScoredChunk> scored = new ArrayList<>(merged.size());
+        for (IndexedChunk hit : merged.values()) {
             scored.add(toScoredChunk(hit));
         }
         scored.sort(Comparator.comparingDouble(ScoredChunk::score).reversed()
                 .thenComparingLong(ScoredChunk::chunkId));
         return scored.size() <= limit ? List.copyOf(scored) : List.copyOf(scored.subList(0, limit));
+    }
+
+    /** 合并门店分块与平台通用分块；同一 chunkId 只保留先出现（门店）的一份。 */
+    private static void addHits(Map<Long, IndexedChunk> merged, List<IndexedChunk> hits) {
+        if (hits == null) {
+            return;
+        }
+        for (IndexedChunk hit : hits) {
+            if (hit != null && hit.chunkId() != null) {
+                merged.putIfAbsent(hit.chunkId(), hit);
+            }
+        }
     }
 
     /**

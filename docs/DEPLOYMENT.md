@@ -1,11 +1,11 @@
 # LocalMind 单机演示部署手册
 
-> 状态（2026-12-23）：v1.3.0 已部署到腾讯云轻量服务器 `175.178.217.36`（数据与知识库丰富版，发布记录见第 12 节），`main` 分支已接入 GitHub Actions 自动部署。
+> 状态（2026-12-23）：v1.3.1 已部署到腾讯云轻量服务器 `175.178.217.36`（v1.3.0 数据与知识库丰富版 + 首次安装种子顺序修复，发布记录见第 12 节），`main` 分支已接入 GitHub Actions 自动部署。
 > 公网入口走 **80 端口**（云防火墙默认放行），已从开发机完成首页、登录与真实 AI SSE 的端到端验证；`18080` 仅保留为服务器本机备用入口。
 
 - 访问地址：<http://175.178.217.36>
 - 部署分支：`main`（`.github/workflows/deploy.yml`，push 到 `main` 或手动触发）
-- 当前 release：`5d6075a94631a09e706e486fb7ba26a234aa266a`（v1.3.0，`/opt/localmind/current` 指向该目录；上一版 `c715efbd06877e4ceef3b9a822b560ec35a3f653`、更早的 `9e2f45fae2f71697ce76a36492c1b5596e09ef0e` 与旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
+- 当前 release：`224aefdae7cf1be046f564efa0163c42fed7ed3a`（v1.3.1，`/opt/localmind/current` 指向该目录；上一版 `5d6075a94631a09e706e486fb7ba26a234aa266a`、`c715efbd06877e4ceef3b9a822b560ec35a3f653`、`9e2f45fae2f71697ce76a36492c1b5596e09ef0e` 与旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
 - 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
 - 演示账号：登录页只展示普通用户演示账号；管理员账号与其余凭据由部署者自行设置，只保存在服务器 `/opt/localmind/shared/localmind.conf`（chmod 600，**仓库之外**）
 
@@ -346,3 +346,9 @@ GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 | 本地门禁 | `mvn -B -ntp verify` BUILD SUCCESS（575 测试：common 7 / trade 248 / ai 281 / bootstrap 39）；`npm test` 38 通过；`npm run build` 成功 |
 
 > 说明：线上嵌入为确定性 `hash` 向量（`LOCALMIND_AI_EMBEDDING_PROVIDER=hash`），检索质量由 BM25 + hash 向量 RRF 融合保证；真实对话模型为 DeepSeek `deepseek-chat`。回答中的引用编号由模型生成，可能多于或少于 `done.citations` 实际条目，引用卡片以 `done.citations` 为准。
+
+### 12.4 v1.3.1 补丁发布记录（2026-12-23）
+
+- 变更：`DataInitializer` 增加 `@Order(0)`（先于 `@Order(100)` 的 `DataEnrichmentInitializer`）；`deploy/docker-compose.yml` 的 app 环境增加 `LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}`；CI 失败时只转储 app 最近 500 行日志；新增 `SeedInitializerOrderTest`。
+- 修复的问题：CI run `51219228544`（v1.3.0）的 compose smoke 在 `admin-login` 步骤 HTTP 401。根因是 dev compose 未把 `.env` 中的 hash 开关传入容器，容器默认用占位 `SILICONFLOW_API_KEY` 调 SiliconFlow 逐篇重试 401，24 篇文档导入阻塞在管理员种子写入之前超过 30 秒。本地用默认 `spring-ai` 模式复现；修复后全新库验证：DataInitializer 先写入管理员，DataEnrichment 后补齐 5 店 / 17 商品 / 24 篇 READY（含示例店 4 篇）。
+- 发布：commit `224aefd`、tag `v1.3.1`；CI run `51226191974` 成功、Deploy run `51226192111` 成功（Build frontend / Build backend 成功，Deploy job 约 10:15–10:49 UTC+8，其中 Upload release archive 仍为主要耗时）；公网 `GET /api/system/info` 返回 `version=1.3.1`，`mvn -B -ntp verify` 576 个测试通过（common 7 / trade 248 / ai 281 / bootstrap 40）。

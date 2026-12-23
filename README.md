@@ -6,7 +6,7 @@
 
 > 仓库地址：https://github.com/yannanfen/LocalMind
 
-**当前版本：v1.3.0**（真实公开商家数据与知识库丰富：5 家店 / 14 个新商品 / 24 篇内置文档；AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
+**当前版本：v1.3.1**（v1.3.0 真实公开商家数据与知识库丰富：5 家店 / 14 个新商品 / 24 篇内置文档；v1.3.1 修复全新数据库种子顺序与 CI compose 向量开关；AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
 
 > 🌐 **在线演示**：<http://175.178.217.36>（腾讯云 2C2G 单机，v1.3.0 已部署，登录页展示演示账号；80 端口已公网验证）。
 > 部署与运维细节见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
@@ -22,7 +22,7 @@
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
-后端 575 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
+后端 576 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -175,7 +175,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
 $env:SEED_ADMIN_PHONE = '<你的管理员手机号>'   # 自选，无默认值
 $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'   # 至少 8 位，自选
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.1.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见

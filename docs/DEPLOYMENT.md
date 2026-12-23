@@ -60,7 +60,7 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 │  ├─ c715efbd06877e4ceef3b9a822b560ec35a3f653/  # 当前：移除管理员默认凭据的安全修复
 │  ├─ 9e2f45fae2f71697ce76a36492c1b5596e09ef0e/
 │  ├─ v1.2.0-20261222-1531/                     # 旧手工发布版本，保留用于回滚
-│     ├─ app.jar                                # localmind-bootstrap-1.3.0.jar（fat jar）
+│     ├─ app.jar                                # localmind-bootstrap-1.3.1.jar（fat jar）
 │     └─ www/                                   # 前端 dist（index.html + assets/）
 ├─ incoming/                                    # 上传的 release tgz 暂存
 ├─ shared/
@@ -157,9 +157,9 @@ $env:VITE_DEMO_PHONE='13700000001'; $env:VITE_DEMO_PASSWORD='<线上演示密码
 cd localmind-web; npm.cmd run build; cd ..
 
 # [本机] 3) 组装 release 并上传
-$id = 'v1.3.0-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+$id = 'v1.3.1-' + (Get-Date -Format 'yyyyMMdd-HHmm')
 $dir = ".devstack\release\$id"; New-Item -ItemType Directory -Force "$dir\www" | Out-Null
-Copy-Item localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar "$dir\app.jar"
+Copy-Item localmind-bootstrap\target\localmind-bootstrap-1.3.1.jar "$dir\app.jar"
 Copy-Item localmind-web\dist\* "$dir\www" -Recurse -Force
 tar -czf ".devstack\release\$id.tgz" -C $dir app.jar www
 scp -i .ssh\localmind_deploy .devstack\release\$id.tgz ubuntu@175.178.217.36:/opt/localmind/incoming/release-$id.tgz

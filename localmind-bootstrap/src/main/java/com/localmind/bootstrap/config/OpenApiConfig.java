@@ -18,7 +18,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("LocalMind API")
-                        .version("1.3.0")
+                        .version("1.3.1")
                         .description("AI 原生本地生活平台：交易、知识库 RAG、Agent 编排"))
                 .components(new Components().addSecuritySchemes(SECURITY_SCHEME,
                         new SecurityScheme()

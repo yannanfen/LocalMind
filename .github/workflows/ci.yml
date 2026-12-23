@@ -133,7 +133,8 @@ jobs:
 
       - name: Dump logs on failure
         if: failure()
-        run: docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color --tail=300
+        # 只转储 app 日志：之前 --tail=300 被 kafka/elasticsearch 淹没，看不到种子与启动错误。
+        run: docker compose --env-file .env -f deploy/docker-compose.yml logs --no-color --tail=500 app
 
       - name: Shutdown
         if: always()

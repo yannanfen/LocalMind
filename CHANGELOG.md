@@ -3,6 +3,23 @@
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.3.1] - 2026-12-23
+
+补丁版本：修复全新数据库首次启动的种子顺序与 CI compose 环境的向量开关。
+
+### Fixed
+
+- **全新数据库首次启动的种子顺序**：`DataInitializer` 增加 `@Order(0)`，确保先于 `@Order(100)` 的 `DataEnrichmentInitializer` 执行。
+  此前新库会先创建 4 家新增商家并占用 shop id 1–4，示例店「阿香米线」变成 id 5 且 enrich 阶段找不到它，
+  导致店铺顺序与线上不一致、其 4 篇知识库文档缺失（新库只有 20 篇 READY）。修复后新库与已上线库一致：
+  shop id 1 为阿香米线，5 店 / 17 商品 / 24 篇 READY。
+- **dev compose 向量开关**：`deploy/docker-compose.yml` 的 app 环境增加 `LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}`。
+  此前 CI compose job 只把 `.env` 用于插值、未把该变量传入容器，默认 `spring-ai` 使用占位 `SILICONFLOW_API_KEY`
+  调用 SiliconFlow 收到 HTTP 401 并逐篇重试，20 篇文档导入阻塞超过 smoke 的 30 秒等待窗口，
+  `admin-login` 在管理员种子写入前只拿到 HTTP 401。
+- **CI 失败诊断**：`.github/workflows/ci.yml` 的失败日志转储改为只输出 app 服务最近 500 行（原 `--tail=300` 被 kafka/Elasticsearch 日志淹没）。
+- 新增回归测试 `SeedInitializerOrderTest`；本地 `mvn -B -ntp verify` 576 个后端测试通过（common 7 / trade 248 / ai 281 / bootstrap 40）。
+
 ## [1.3.0] - 2026-12-23
 
 数据与知识库丰富版本：只新增真实公开商家资料、店铺公开展示字段与内置知识库，不改交易/AI 主链路。

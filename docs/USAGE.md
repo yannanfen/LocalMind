@@ -84,7 +84,7 @@ mvn -B -ntp -DskipTests package
 $env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
 $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 $env:LOCALMIND_AI_EMBEDDING_PROVIDER = 'hash'   # v1.3 本地演示知识库：确定性向量，无外网依赖
-java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar --server.port=18080
+java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.3.1.jar --server.port=18080
 ```
 
 启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
@@ -301,7 +301,7 @@ $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 
 # 2) 重启后端
 Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force
-java -jar localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar --server.port=18080
+java -jar localmind-bootstrap\target\localmind-bootstrap-1.3.1.jar --server.port=18080
 
 # 3) 一条命令验证真实 SSE（登录 + 提问 + 统计首 token/事件数）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ai-chat-smoke.ps1
@@ -441,7 +441,7 @@ Get-NetTCPConnection -LocalPort 9092 -State Listen | ForEach-Object { Stop-Proce
 mvn -B -ntp -DskipTests clean package
 ```
 
-产物：`localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar`。
+产物：`localmind-bootstrap\target\localmind-bootstrap-1.3.1.jar`。
 
 推送到 GitHub：
 

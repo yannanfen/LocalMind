@@ -143,6 +143,8 @@ services:
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-localmind-m0-placeholder}
       SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn}
+      # 与 .env.example 默认一致：确定性 hash 向量（不依赖外网/Key），CI 与本地 compose 不需要 SiliconFlow Key。
+      LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}
     ports:
       - "18080:18080"
     healthcheck:

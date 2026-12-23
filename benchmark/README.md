@@ -28,13 +28,13 @@
 ```powershell
 $env:SERVER_PORT = "18080"
 mvn -DskipTests package
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.1.jar
 ```
 
 也可以不改环境变量，直接在启动参数上覆盖：
 
 ```powershell
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.0.jar --server.port=18080
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.1.jar --server.port=18080
 ```
 
 MySQL 3307 的启动方式见 [`../docs/dev/local-stack.md`](../docs/dev/local-stack.md)。Redis 6379、

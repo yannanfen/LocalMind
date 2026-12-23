@@ -5,7 +5,7 @@
 
 - 访问地址：<http://175.178.217.36>
 - 部署分支：`main`（`.github/workflows/deploy.yml`，push 到 `main` 或手动触发）
-- 当前 release：`c715efbd06877e4ceef3b9a822b560ec35a3f653`（`/opt/localmind/current` 指向该目录；上一版 `9e2f45fae2f71697ce76a36492c1b5596e09ef0e` 与旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
+- 当前 release：`5d6075a94631a09e706e486fb7ba26a234aa266a`（v1.3.0，`/opt/localmind/current` 指向该目录；上一版 `c715efbd06877e4ceef3b9a822b560ec35a3f653`、更早的 `9e2f45fae2f71697ce76a36492c1b5596e09ef0e` 与旧的手工 release `v1.2.0-20261222-1531` 保留用于回滚）
 - 主机：Ubuntu 24.04 LTS，2 vCPU / 2 GB 内存 / 50 GB 磁盘，Docker 29 + Compose v2 + Nginx 1.24
 - 演示账号：登录页只展示普通用户演示账号；管理员账号与其余凭据由部署者自行设置，只保存在服务器 `/opt/localmind/shared/localmind.conf`（chmod 600，**仓库之外**）
 
@@ -329,6 +329,20 @@ GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 - `/opt/localmind/shared/docker-compose.prod.yml`：在备份 `docker-compose.prod.yml.pre-embedding.bak` 后，为 app 服务的 `environment` 增加 `LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}` 映射（Deploy 工作流只上传 `app.jar + www`，compose 需手动保持一致；已同步到仓库模板）。
 - GitHub Actions 部署完成后，容器会以 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash` 启动并在初始健康检查通过后自动导入 24 篇文档、重建内存索引。
 
-### 12.3 线上验证结果（回填）
+### 12.3 线上验证结果（2026-12-23 已实测）
 
-> 待 Actions 部署完成后回填：Deploy run 编号、线上 release SHA、`GET /api/v1/shops` 5 店/17 商品、线上知识库 24 篇 READY、带 `[1]` 引用的问答结果与耗时。
+| 检查 | 结果 |
+|---|---|
+| GitHub Actions Deploy run `51219228590`（push `5d6075a`，<https://github.com/yannanfen/LocalMind/actions/runs/51219228590>） | ✅ success。Build frontend 01:32:34Z、Build backend 01:33:03Z 完成；Deploy job 01:33:11Z→01:42:33Z，其中 Upload release archive 01:33:21Z→01:42:05Z（≈8 分 44 秒），Deploy on server 01:42:05Z→01:42:32Z（≈27 秒），Verify public endpoint 成功 |
+| 服务器 release 与容器 | `/opt/localmind/current` → `/opt/localmind/releases/5d6075a94631a09e706e486fb7ba26a234aa266a`；localmind-app / mysql / redis / kafka 四个容器全部 Up（healthy） |
+| Flyway 与数据量 | `flyway_schema_history` 最大版本 3；`shop=5`、`product=17`；`kb_document` 全部 `READY` 共 24 篇（`shop_id=0` 4 篇、`shop_id=1..5` 各 4 篇），`kb_chunk=53` |
+| 启动日志 | `DataEnrichmentInitializer - 演示数据丰富完成：涉及店铺=5，新增商品=14，知识库 READY=24/24`；`DemoKbSeeder` 逐篇导入（文档 id 至 24）；app 容器 healthy |
+| 公网 `GET /api/system/info` | `code=0`，`version=1.3.0`，`name=localmind`，`modules=common,trade,ai,admin` |
+| 公网 `GET /api/v1/shops?page=1&size=20` | `code=0`，`total=5`；逐店 `GET /api/v1/shops/{id}/products` 商品数合计 17；新店返回 `businessHours`、`avgPrice`、`sourceCollectedAt=2026-12-23`，初始示例店（id=1）这些新字段为空 |
+| 公网演示账号登录 / `GET /api/v1/auth/me` | `code=0`，`role=USER`（使用登录页公开展示的演示账号） |
+| 公网 `POST /api/v1/ai/chat`（SSE，`shopId=2`，问无法出品咖啡的饮品/价格/营业时间） | HTTP 200，≈1.9 s；156 个 `delta` + `done`；正文 245 字，出现 `[1]` 等引用标记；`done.citations=3`（chunk 17/11/15 → doc 8/5/7，source=RRF），内容覆盖 4 款饮品参考价与 07:30–20:00，并提示以门店实际为准 |
+| 公网 `POST /api/v1/ai/chat`（SSE，`shopId=2`，问「LocalMind 的秒杀活动规则是什么？」） | HTTP 200，≈1.3 s；350 个 `delta` + `done`；正文 558 字带引用；`done.citations=3` 为 chunk 49/50（doc 23《LocalMind 秒杀活动规则》，`shop_id=0` 平台文档）+ chunk 43（doc 21），证明平台通用文档已并入店铺检索且引用可见 |
+| Actuator / Swagger 公网 | Nginx 只反向代理应用 API（`/actuator` 不在公网 nginx 路由内，实测 404）；容器 healthcheck（127.0.0.1:18081 `/actuator/health`）为 healthy |
+| 本地门禁 | `mvn -B -ntp verify` BUILD SUCCESS（575 测试：common 7 / trade 248 / ai 281 / bootstrap 39）；`npm test` 38 通过；`npm run build` 成功 |
+
+> 说明：线上嵌入为确定性 `hash` 向量（`LOCALMIND_AI_EMBEDDING_PROVIDER=hash`），检索质量由 BM25 + hash 向量 RRF 融合保证；真实对话模型为 DeepSeek `deepseek-chat`。回答中的引用编号由模型生成，可能多于或少于 `done.citations` 实际条目，引用卡片以 `done.citations` 为准。

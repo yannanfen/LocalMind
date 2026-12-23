@@ -1,0 +1,149 @@
+{
+  "collectedAt": "2026-12-23",
+  "shops": [
+    {
+      "key": "mixian",
+      "existingShopName": "阿香米线（厦门软件园店）",
+      "merchantPhone": null,
+      "merchantNickname": null,
+      "licenseNo": null,
+      "name": "阿香米线（厦门软件园店）",
+      "category": "快餐简餐",
+      "address": "厦门市集美区软件园三期 B 区 12 号",
+      "lat": null,
+      "lng": null,
+      "businessHours": null,
+      "avgPrice": null,
+      "signatureDishes": null,
+      "sourceUrl": null,
+      "sourceCollectedAt": null,
+      "products": [],
+      "docs": [
+        {"resource": "demo/kb/mixian/01-overview.md", "title": "阿香米线（演示示例店）· 店铺概览与到店", "docType": "STORE_INTRO"},
+        {"resource": "demo/kb/mixian/02-menu.md", "title": "阿香米线（演示示例店）· 菜单与参考价", "docType": "MENU"},
+        {"resource": "demo/kb/mixian/03-recommend.md", "title": "阿香米线（演示示例店）· 推荐点单", "docType": "ORDER_GUIDE"},
+        {"resource": "demo/kb/mixian/04-faq.md", "title": "阿香米线（演示示例店）· 常见问答", "docType": "FAQ"}
+      ]
+    },
+    {
+      "key": "coffee",
+      "existingShopName": null,
+      "merchantPhone": "13900000011",
+      "merchantNickname": "无法出品咖啡演示店长",
+      "licenseNo": "DEMO-LM-0011",
+      "name": "无法出品咖啡（软三B区店）",
+      "category": "咖啡饮品",
+      "address": "厦门市集美区诚毅北大街9-8号B127室",
+      "lat": null,
+      "lng": null,
+      "businessHours": "07:30–20:00",
+      "avgPrice": "未公开",
+      "signatureDishes": "鲜拿铁、标杯纯美式、手标柠檬红茶、蜂蜜柚子茶",
+      "sourceUrl": "https://www.xiaohongshu.com/discovery/item/66b44dc600000000250309b5 https://www.xiaohongshu.com/discovery/item/6741c4a600000000020197f0",
+      "sourceCollectedAt": "2026-12-23",
+      "products": [
+        {"name": "标杯纯美式（400ml）", "description": "公开参考价 8.80 元（探店帖提到的小程序下单特价，标杯 400ml）；价格可能变动，以门店实际为准。", "price": 8.80, "stock": 100},
+        {"name": "鲜拿铁（400ml）", "description": "公开参考价 11.90 元（探店帖提到的小程序下单特价，400ml）；价格可能变动，以门店实际为准。", "price": 11.90, "stock": 100},
+        {"name": "手标柠檬红茶（500ml）", "description": "公开参考价 9.90 元（探店帖提到的小程序下单特价，500ml）；价格可能变动，以门店实际为准。", "price": 9.90, "stock": 100},
+        {"name": "蜂蜜柚子茶（500ml）", "description": "公开参考价 9.90 元（探店帖提到的小程序下单特价，500ml）；价格可能变动，以门店实际为准。", "price": 9.90, "stock": 100}
+      ],
+      "docs": [
+        {"resource": "demo/kb/coffee/01-overview.md", "title": "无法出品咖啡（软三B区店）· 店铺概览与到店", "docType": "STORE_INTRO"},
+        {"resource": "demo/kb/coffee/02-menu.md", "title": "无法出品咖啡（软三B区店）· 饮品菜单与参考价", "docType": "MENU"},
+        {"resource": "demo/kb/coffee/03-recommend.md", "title": "无法出品咖啡（软三B区店）· 推荐点单", "docType": "ORDER_GUIDE"},
+        {"resource": "demo/kb/coffee/04-faq.md", "title": "无法出品咖啡（软三B区店）· 常见问答", "docType": "FAQ"}
+      ]
+    },
+    {
+      "key": "zunbao",
+      "existingShopName": null,
+      "merchantPhone": "13900000012",
+      "merchantNickname": "尊宝比萨演示店长",
+      "licenseNo": "DEMO-LM-0012",
+      "name": "尊宝比萨（集美软件园店）",
+      "category": "西式快餐",
+      "address": "厦门市集美区火炬高新区软件园三期诚毅北大街65号103之一",
+      "lat": 24.615566,
+      "lng": 118.042438,
+      "businessHours": "10:30–22:00",
+      "avgPrice": "约 ¥25",
+      "signatureDishes": "经典苏丹王榴莲比萨、奥尔良烤鸡比萨、土豆培根比萨",
+      "sourceUrl": "https://maps.apple.com/place?place-id=H2710I3F95B1CC621E2",
+      "sourceCollectedAt": "2026-12-23",
+      "products": [
+        {"name": "经典苏丹王榴莲比萨", "description": "Apple 地图公开推荐菜参考价 ¥65（页面展示 228 人推荐）；规格与实际价格以门店为准。", "price": 65.00, "stock": 100},
+        {"name": "奥尔良烤鸡比萨", "description": "Apple 地图公开推荐菜参考价 ¥49（页面展示 102 人推荐）；规格与实际价格以门店为准。", "price": 49.00, "stock": 100},
+        {"name": "土豆培根比萨", "description": "Apple 地图公开推荐菜参考价 ¥68（页面展示 20 人推荐）；规格与实际价格以门店为准。", "price": 68.00, "stock": 100}
+      ],
+      "docs": [
+        {"resource": "demo/kb/zunbao/01-overview.md", "title": "尊宝比萨（集美软件园店）· 店铺概览与到店", "docType": "STORE_INTRO"},
+        {"resource": "demo/kb/zunbao/02-menu.md", "title": "尊宝比萨（集美软件园店）· 比萨菜单与参考价", "docType": "MENU"},
+        {"resource": "demo/kb/zunbao/03-recommend.md", "title": "尊宝比萨（集美软件园店）· 推荐点单", "docType": "ORDER_GUIDE"},
+        {"resource": "demo/kb/zunbao/04-faq.md", "title": "尊宝比萨（集美软件园店）· 常见问答", "docType": "FAQ"}
+      ]
+    },
+    {
+      "key": "lamian",
+      "existingShopName": null,
+      "merchantPhone": "13900000013",
+      "merchantNickname": "西北牛骨汤拉面演示店长",
+      "licenseNo": "DEMO-LM-0013",
+      "name": "西北牛骨汤拉面（软三店）",
+      "category": "面馆",
+      "address": "厦门市集美区诚毅北大街67-205",
+      "lat": null,
+      "lng": null,
+      "businessHours": "09:00–22:00",
+      "avgPrice": "约 ¥23",
+      "signatureDishes": "牛肉炒拉面、香菇牛肉盖浇饭、牛肉粉丝汤、新疆拌面",
+      "sourceUrl": "https://maps.apple.com/place?place-id=H2710I3F94B988923F1",
+      "sourceCollectedAt": "2026-12-23",
+      "products": [
+        {"name": "牛肉炒拉面", "description": "Apple 地图公开推荐菜参考价 ¥20（页面展示 10 人推荐）；规格与实际价格以门店为准。", "price": 20.00, "stock": 100},
+        {"name": "香菇牛肉盖浇饭", "description": "Apple 地图公开推荐菜参考价 ¥22（页面展示 4 人推荐）；规格与实际价格以门店为准。", "price": 22.00, "stock": 100},
+        {"name": "牛肉粉丝汤", "description": "Apple 地图公开推荐菜参考价 ¥15（页面展示 1 人推荐）；规格与实际价格以门店为准。", "price": 15.00, "stock": 100}
+      ],
+      "docs": [
+        {"resource": "demo/kb/lamian/01-overview.md", "title": "西北牛骨汤拉面（软三店）· 店铺概览与到店", "docType": "STORE_INTRO"},
+        {"resource": "demo/kb/lamian/02-menu.md", "title": "西北牛骨汤拉面（软三店）· 菜单与参考价", "docType": "MENU"},
+        {"resource": "demo/kb/lamian/03-recommend.md", "title": "西北牛骨汤拉面（软三店）· 推荐点单", "docType": "ORDER_GUIDE"},
+        {"resource": "demo/kb/lamian/04-faq.md", "title": "西北牛骨汤拉面（软三店）· 常见问答", "docType": "FAQ"}
+      ]
+    },
+    {
+      "key": "laojie",
+      "existingShopName": null,
+      "merchantPhone": "13900000014",
+      "merchantNickname": "老街称盘麻辣烫演示店长",
+      "licenseNo": "DEMO-LM-0014",
+      "name": "老街称盘麻辣烫",
+      "category": "麻辣烫",
+      "address": "厦门市集美区软件园三期C02栋2楼",
+      "lat": null,
+      "lng": null,
+      "businessHours": "10:30–21:00",
+      "avgPrice": "约 ¥30+",
+      "signatureDishes": "嫩牛肉、肥肠、虾滑、土豆片、苕皮",
+      "sourceUrl": "https://www.xiaohongshu.com/discovery/item/65a750cd000000002803348b https://www.xiaohongshu.com/discovery/item/61daf9c7000000000102f7e0 https://www.xiaohongshu.com/discovery/item/675c0baf0000000004029a3e http://mp.weixin.qq.com/s?__biz=MjM5MTI5MTM4NA==&mid=2651813588&idx=1&sn=53cb99ff0aba4393b67d07bbc8001f35",
+      "sourceCollectedAt": "2026-12-23",
+      "products": [
+        {"name": "嫩牛肉（自选荤菜碟）", "description": "公开信息：自选菜品按碟计价，荤菜 12 元/碟；嫩牛肉为网友推荐的荤菜之一，一碟分量未公开，以到店实际为准。", "price": 12.00, "stock": 100},
+        {"name": "肥肠（自选荤菜碟）", "description": "公开信息：自选菜品按碟计价，荤菜 12 元/碟；肥肠为网友推荐的荤菜之一，一碟分量未公开，以到店实际为准。", "price": 12.00, "stock": 100},
+        {"name": "虾滑（自选荤菜碟）", "description": "公开信息：自选菜品按碟计价，荤菜 12 元/碟；虾滑为网友推荐的荤菜之一，一碟分量未公开，以到店实际为准。", "price": 12.00, "stock": 100},
+        {"name": "土豆片（自选素菜碟）", "description": "公开信息：自选菜品按碟计价，素菜 4 元/碟；土豆片为网友推荐的素菜之一，一碟分量未公开，以到店实际为准。", "price": 4.00, "stock": 100}
+      ],
+      "docs": [
+        {"resource": "demo/kb/laojie/01-overview.md", "title": "老街称盘麻辣烫 · 店铺概览与到店", "docType": "STORE_INTRO"},
+        {"resource": "demo/kb/laojie/02-menu.md", "title": "老街称盘麻辣烫 · 菜单与参考价", "docType": "MENU"},
+        {"resource": "demo/kb/laojie/03-recommend.md", "title": "老街称盘麻辣烫 · 推荐点单", "docType": "ORDER_GUIDE"},
+        {"resource": "demo/kb/laojie/04-faq.md", "title": "老街称盘麻辣烫 · 常见问答", "docType": "FAQ"}
+      ]
+    }
+  ],
+  "platformDocs": [
+    {"resource": "demo/kb/platform/01-ordering.md", "title": "LocalMind 下单流程与订单超时", "docType": "POLICY"},
+    {"resource": "demo/kb/platform/02-coupon.md", "title": "LocalMind 优惠券使用规则", "docType": "POLICY"},
+    {"resource": "demo/kb/platform/03-seckill.md", "title": "LocalMind 秒杀活动规则", "docType": "POLICY"},
+    {"resource": "demo/kb/platform/04-payment-after-sales.md", "title": "LocalMind 支付、取消与售后说明", "docType": "POLICY"}
+  ]
+}

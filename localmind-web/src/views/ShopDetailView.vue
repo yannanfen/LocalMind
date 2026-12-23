@@ -138,10 +138,25 @@ watch(shopId, () => {
           <p class="detail-meta">
             分类：{{ shop.category || '未分类' }} · 入驻时间：{{ formatDateTime(shop.createdAt) }}
           </p>
+          <p v-if="shop.businessHours" class="detail-meta">营业时间：{{ shop.businessHours }}</p>
+          <p v-if="shop.avgPrice" class="detail-meta">人均参考：{{ shop.avgPrice }}</p>
+          <p v-if="shop.signatureDishes" class="detail-meta">招牌推荐：{{ shop.signatureDishes }}</p>
+          <p v-if="shop.sourceUrl" class="detail-meta detail-source">
+            <span v-if="shop.sourceCollectedAt">公开信息采集于 {{ shop.sourceCollectedAt }} · 来源：</span>
+            <template v-for="(url, index) in shop.sourceUrl.split(/\s+/)" :key="url">
+              <a :href="url" target="_blank" rel="noopener noreferrer">链接{{ index + 1 }}</a><span> </span>
+            </template>
+          </p>
+          <p v-if="shop.sourceUrl" class="detail-disclaimer">
+            以上公开信息由平台整理，仅供演示参考，不构成商家承诺；营业时间、价格等以门店实际为准。
+          </p>
         </div>
         <div class="detail-hero__aside">
           <span class="muted">购物车</span>
           <strong class="detail-hero__count">{{ cart.totalQuantity }} 件</strong>
+          <RouterLink :to="{ name: 'ai-chat', query: { shopId: String(shop.id) } }">
+            <el-button type="success" plain>问 AI</el-button>
+          </RouterLink>
           <RouterLink to="/cart">
             <el-button type="primary" plain>去购物车</el-button>
           </RouterLink>
@@ -243,5 +258,26 @@ watch(shopId, () => {
 .product-card--clickable:hover .product-card__title,
 .product-card--clickable:focus-visible .product-card__title {
   color: var(--lm-primary);
+}
+
+.detail-source {
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.detail-source a {
+  color: var(--lm-primary);
+  margin-right: 4px;
+}
+
+.detail-disclaimer {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>

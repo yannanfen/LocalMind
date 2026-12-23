@@ -84,15 +84,19 @@ class FlywayMigrationTest {
 
         MigrateResult first = flyway.migrate();
         assertTrue(first.success, "空库首次迁移应成功");
-        assertEquals(2, first.migrationsExecuted, "空库应执行 V1 基线 + V2 AI 预算列两条迁移");
+        assertEquals(3, first.migrationsExecuted, "空库应执行 V1 基线 + V2 AI 预算列 + V3 店铺公开信息三组迁移");
 
         MigrationVersion version1 = MigrationVersion.fromVersion("1");
         MigrationVersion version2 = MigrationVersion.fromVersion("2");
+        MigrationVersion version3 = MigrationVersion.fromVersion("3");
         MigrationInfo[] applied = flyway.info().applied();
         assertTrue(Arrays.stream(applied).anyMatch(info -> version1.equals(info.getVersion())),
                 "flyway_schema_history 应包含 version=1 的迁移记录");
         assertTrue(Arrays.stream(applied).anyMatch(info -> version2.equals(info.getVersion())),
                 "flyway_schema_history 应包含 version=2 的迁移记录");
+        assertTrue(Arrays.stream(applied).anyMatch(info -> version3.equals(info.getVersion())),
+                "flyway_schema_history 应包含 version=3 的迁移记录");
+        assertEquals(5, countShopPublicColumns(database), "V3 应为 shop 表新增 5 个公开信息列");
 
         assertEquals(BASELINE_TABLE_COUNT, countBusinessTables(database),
                 "V1 基线应创建 " + BASELINE_TABLE_COUNT + " 张业务表（排除 flyway_schema_history）");
@@ -123,7 +127,7 @@ class FlywayMigrationTest {
         // V1 全部是 CREATE TABLE IF NOT EXISTS，已有 user 表时不应因重复建表失败。
         MigrateResult result = flyway.migrate();
         assertTrue(result.success, "已有库执行 baseline + V1 应成功");
-        assertEquals(2, result.migrationsExecuted, "baseline 之后应执行 V1 + V2 两条迁移");
+        assertEquals(3, result.migrationsExecuted, "baseline 之后应执行 V1 + V2 + V3 三条迁移");
 
         List<String> history = readHistory(database);
         assertTrue(history.contains("0/BASELINE"),
@@ -132,6 +136,8 @@ class FlywayMigrationTest {
                 "flyway_schema_history 应包含 version=1/type=SQL，实际为 " + history);
         assertTrue(history.contains("2/SQL"),
                 "flyway_schema_history 应包含 version=2/type=SQL，实际为 " + history);
+        assertTrue(history.contains("3/SQL"),
+                "flyway_schema_history 应包含 version=3/type=SQL，实际为 " + history);
 
         // user 表已存在且 V1 使用 IF NOT EXISTS，迁移后业务表总数仍应为 20。
         assertEquals(BASELINE_TABLE_COUNT, countBusinessTables(database),
@@ -157,6 +163,21 @@ class FlywayMigrationTest {
         }
         temporaryDatabases.add(database);
         return database;
+    }
+
+    private int countShopPublicColumns(String database) throws SQLException {
+        requireSafeName(database);
+        String sql = "SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema = ? AND table_name = 'shop' AND column_name IN "
+                + "('business_hours','avg_price','signature_dishes','source_url','source_collected_at')";
+        try (Connection connection = DriverManager.getConnection(databaseUrl(database), MYSQL_USER, MYSQL_PASSWORD);
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, database);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next(), "统计列数量应返回一行结果");
+                return resultSet.getInt(1);
+            }
+        }
     }
 
     private int countBusinessTables(String database) throws SQLException {

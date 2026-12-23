@@ -72,6 +72,12 @@ export interface Shop {
   lng: number | null
   status: number
   createdAt: string
+  /** v1.3.0 公开信息整理字段（可空，老示例店为 null） */
+  businessHours?: string | null
+  avgPrice?: string | null
+  signatureDishes?: string | null
+  sourceUrl?: string | null
+  sourceCollectedAt?: string | null
 }
 
 /** `ProductResponse`。status：0 下架，1 上架。 */

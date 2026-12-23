@@ -214,11 +214,31 @@ final class ItSupport {
      * 模块目录，IDEA 里可能是仓库根，两种情况都能命中）。
      */
     static void executeSchema() throws IOException, SQLException {
-        List<String> statements = splitStatements(Files.readString(schemaPath(), StandardCharsets.UTF_8));
+        executeScript(schemaPath());
+        // v1.3.0：shop 表新增公开信息列（Flyway V3）。集成测试不启动 Spring，Flyway 不会自动执行，
+        // 因此这里在 V1 基线之后手动补跑；列已存在时跳过，保证多个测试类重复调用也幂等。
+        Path followUp = schemaPath().resolveSibling("V3__shop_public_profile.sql");
+        if (Files.isRegularFile(followUp) && !shopPublicProfileColumnsPresent()) {
+            executeScript(followUp);
+        }
+    }
+
+    private static void executeScript(Path script) throws IOException, SQLException {
+        List<String> statements = splitStatements(Files.readString(script, StandardCharsets.UTF_8));
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             for (String sql : statements) {
                 statement.execute(sql);
             }
+        }
+    }
+
+    private static boolean shopPublicProfileColumnsPresent() throws SQLException {
+        String sql = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                + "AND TABLE_NAME = 'shop' AND COLUMN_NAME IN "
+                + "('business_hours','avg_price','signature_dishes','source_url','source_collected_at')";
+        try (Connection connection = connect(); PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet resultSet = statement.executeQuery()) {
+            return resultSet.next() && resultSet.getInt(1) == 5;
         }
     }
 

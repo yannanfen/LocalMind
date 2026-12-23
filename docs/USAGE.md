@@ -83,11 +83,14 @@ mvn -B -ntp -DskipTests package
 # 管理员初始账号没有默认值：首次启动前由你自行设置（已有旧库请填首次种子时的管理员手机号）
 $env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
 $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
-java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar --server.port=18080
+$env:LOCALMIND_AI_EMBEDDING_PROVIDER = 'hash'   # v1.3 本地演示知识库：确定性向量，无外网依赖
+java -jar .\localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar --server.port=18080
 ```
 
 启动时会由 Flyway 自动执行 `db/migration/V1__baseline.sql` 建表（老库自动 baseline，不重复建表），并写入种子数据（`localmind.seed.enabled=true`）。
 种子启用时 `SEED_ADMIN_PHONE`（合法 11 位手机号）与 `SEED_ADMIN_PASSWORD`（至少 8 位）必填，否则启动会直接失败并提示缺失项；不想启用种子可显式设置 `$env:SEED_ENABLED='false'`。
+v1.3.0 起，种子启用时还会由 `DataEnrichmentInitializer` 幂等补齐 4 家公开信息商家与 14 个新商品，并由 `DemoKbSeeder` 自动导入 24 篇内置知识库文档后重建内存索引
+（日志会出现 `演示例数据丰富完成：涉及店铺=5，新增商品=14，知识库 READY=24/24`）。知识库不依赖外部 Key；若后续配置真实 `SILICONFLOW_API_KEY`，把 `LOCALMIND_AI_EMBEDDING_PROVIDER` 设为 `spring-ai` 并重启重建。
 
 验证：
 
@@ -121,6 +124,7 @@ npm run dev
 |---|---|---|
 | 管理员 | 由你设置：`SEED_ADMIN_PHONE` | 由你设置：`SEED_ADMIN_PASSWORD`（无默认值，≥8 位） |
 | 商家 | 13900000001 | `Merchant@123` |
+| 商家（v1.3 演示数据，4 家新店） | 13900000011 无法出品咖啡 / 13900000012 尊宝比萨 / 13900000013 西北牛骨汤拉面 / 13900000014 老街称盘麻辣烫 | 同商家种子密码（本地默认 `Merchant@123`） |
 | 普通用户 | 13700000001 | `User@12345` |
 
 管理员账号没有默认值，只在你首次启动并写入种子数据时创建；之后改环境变量不会修改已有账号。前端登录页直接输入即可；管理员/商家登录后右上角出现对应入口。
@@ -297,7 +301,7 @@ $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
 
 # 2) 重启后端
 Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force
-java -jar localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar --server.port=18080
+java -jar localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar --server.port=18080
 
 # 3) 一条命令验证真实 SSE（登录 + 提问 + 统计首 token/事件数）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ai-chat-smoke.ps1
@@ -313,6 +317,42 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ai-chat-smoke.ps1
 - 知识库问答先上传文档（见 §4.4 或案例 3），否则只能走工具/拒答。
 
 > 为什么不直接配 `application.yml`：Key 属于敏感信息，本项目只从环境变量读取；`application-dev.yml` 只放开发用 JWT 密钥与数据库密码。
+
+## 4.8 v1.3 数据丰富与知识库问答演示
+
+【执行位置】仓库根目录 `localmind\`，PowerShell 5.1；先按 §2.4 以 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash` 启动后端（只演示知识库检索不需要任何外部 Key；要真实生成对话回答，还需 `DEEPSEEK_API_KEY`）。
+
+```powershell
+# 1) 5 家店铺与公开信息字段（营业时间/人均/招牌菜/来源/采集日期）
+curl.exe "http://127.0.0.1:18080/api/v1/shops?page=1&size=10"
+curl.exe "http://127.0.0.1:18080/api/v1/shops/3"        # 3=尊宝比萨，4=西北牛骨汤拉面，5=老街称盘麻辣烫，2=无法出品咖啡
+
+# 2) 普通用户登录（与 §4.2 相同）
+$login = '{"phone":"13700000001","password":"User@12345"}'
+Set-Content .devstack\user-login.json $login -Encoding ascii
+$token = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18080/api/v1/auth/login -ContentType 'application/json' -InFile .devstack\user-login.json).data.accessToken
+
+# 3) 不带模型、直接看知识库检索命中了什么（会带 shopId=0 的平台通用文档）
+$body = '{"shopId":3,"query":"尊宝比萨有什么推荐菜，多少钱"}'
+Set-Content .devstack\retrieval.json $body -Encoding ascii
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18080/api/v1/ai/retrieval -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -InFile .devstack\retrieval.json | ConvertTo-Json -Depth 6
+
+# 4) 真实 DeepSeek SSE 问答（需已配置 DEEPSEEK_API_KEY；格式同 §4.4）
+$chat = '{"shopId":3,"question":"尊宝比萨有什么推荐菜，多少钱？"}'
+Set-Content .devstack\chat.json $chat -Encoding ascii
+curl.exe -N -X POST http://127.0.0.1:18080/api/v1/ai/chat -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data-binary "@.devstack\chat.json"
+```
+
+可尝试的提问：
+
+- 店铺 3：「尊宝比萨有什么推荐菜，多少钱？」（应引用该店菜单文档，列出 3 个参考价）
+- 店铺 5：「老街称盘麻辣烫怎么计价？」（素菜 4 元/碟、荤菜 12 元/碟）
+- 店铺 4：「西北牛骨汤拉面的营业时间和人均是多少？」（09:00–22:00，约 ¥23）
+- 店铺 2：「未支付订单多久会自动取消？」（命中 `shopId=0` 的《LocalMind 下单流程与订单超时》平台通用文档）
+- 店铺 2：「停车方便吗？」（知识库没有该信息时拒答，不编造）
+
+预期：24 篇文档在启动日志中 `READY=24/24`；回答中的 `[1]` 等引用可在 SSE 的 `sources`/`done` 中对应到文档标题。
+本地数据来源、口径与限制见 [DATA_SOURCES.md](DATA_SOURCES.md)；hash 向量只适合演示与字面/关键词近似，语义泛化能力有限。
 
 ## 5. 测试与质量门禁
 
@@ -401,7 +441,7 @@ Get-NetTCPConnection -LocalPort 9092 -State Listen | ForEach-Object { Stop-Proce
 mvn -B -ntp -DskipTests clean package
 ```
 
-产物：`localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar`。
+产物：`localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar`。
 
 推送到 GitHub：
 

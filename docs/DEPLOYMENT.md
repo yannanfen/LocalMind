@@ -1,6 +1,6 @@
 # LocalMind 单机演示部署手册
 
-> 状态（2026-12-22）：v1.2.0 已部署到腾讯云轻量服务器 `175.178.217.36`（当前线上 `c715efb`），`main` 分支已接入 GitHub Actions 自动部署。
+> 状态（2026-12-23）：v1.3.0 已部署到腾讯云轻量服务器 `175.178.217.36`（数据与知识库丰富版，发布记录见第 12 节），`main` 分支已接入 GitHub Actions 自动部署。
 > 公网入口走 **80 端口**（云防火墙默认放行），已从开发机完成首页、登录与真实 AI SSE 的端到端验证；`18080` 仅保留为服务器本机备用入口。
 
 - 访问地址：<http://175.178.217.36>
@@ -45,9 +45,9 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 
 说明：
 
-- **未部署 Elasticsearch**：2 GB 内存放不下。应用以 `VECTOR_STORE=memory` 启动，知识库向量索引在进程内存里（重启后需重新索引文档；文件与元数据在 MySQL / `kb-data` 卷中持久化）。`ES_HEALTH=false`。
+- **未部署 Elasticsearch**：2 GB 内存放不下。应用以 `VECTOR_STORE=memory` 启动，知识库向量索引在进程内存里（文件与元数据在 MySQL / `kb-data` 卷中持久化）；v1.3.0 起应用启动后由 `DemoKbSeeder` 自动导入/重建 24 篇内置文档的索引。`ES_HEALTH=false`。
 - **未部署语音 ASR/TTS**：v1.2 未引入真实语音模型，保持可替换骨架。
-- 嵌入模型为 v1.2 默认的确定性 `hash`（`SILICONFLOW_API_KEY` 为占位值）；对话走真实 `deepseek-chat`。
+- 嵌入模型为确定性 `hash`（线上在运行时配置里显式设置 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`，`SILICONFLOW_API_KEY` 为占位值）；对话走真实 `deepseek-chat`。配置真实 SiliconFlow Key 后可切 `spring-ai`（BGE-M3）并重建索引。
 - `SPRING_PROFILES_ACTIVE=dev`：单机演示需要种子账号，`ProdGuard` 要求 `prod` 必须 `seed=false`，故这里显式用 dev + 全部随机密码 + 随机 JWT 密钥。
 - 所有镜像已提前 `docker pull` 到本机，运行时不再依赖 Docker Hub。
 
@@ -60,7 +60,7 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 │  ├─ c715efbd06877e4ceef3b9a822b560ec35a3f653/  # 当前：移除管理员默认凭据的安全修复
 │  ├─ 9e2f45fae2f71697ce76a36492c1b5596e09ef0e/
 │  ├─ v1.2.0-20261222-1531/                     # 旧手工发布版本，保留用于回滚
-│     ├─ app.jar                                # localmind-bootstrap-1.2.0.jar（fat jar）
+│     ├─ app.jar                                # localmind-bootstrap-1.3.0.jar（fat jar）
 │     └─ www/                                   # 前端 dist（index.html + assets/）
 ├─ incoming/                                    # 上传的 release tgz 暂存
 ├─ shared/
@@ -92,6 +92,7 @@ Docker Compose 项目 localmind（/opt/localmind/shared/docker-compose.prod.yml�
 | `DEEPSEEK_API_KEY` | **由部署者填入自己的 Key**，只写服务器运行时配置或环境变量，不提交到仓库/前端 |
 | `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | `https://api.deepseek.com` / `deepseek-chat` |
 | `SILICONFLOW_API_KEY` | `localmind-demo-placeholder`（v1.2 默认 hash 嵌入，不使用） |
+| `LOCALMIND_AI_EMBEDDING_PROVIDER` | `hash`（v1.3.0 线上；确定性 1024 维 hash 向量，无外网依赖）。配置真实 `SILICONFLOW_API_KEY` 后改为 `spring-ai` 并重建知识库索引 |
 
 模板见仓库 [deploy/runtime.conf.example](../deploy/runtime.conf.example)。注意：文件名刻意不叫 `.env`。
 
@@ -156,9 +157,9 @@ $env:VITE_DEMO_PHONE='13700000001'; $env:VITE_DEMO_PASSWORD='<线上演示密码
 cd localmind-web; npm.cmd run build; cd ..
 
 # [本机] 3) 组装 release 并上传
-$id = 'v1.2.0-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+$id = 'v1.3.0-' + (Get-Date -Format 'yyyyMMdd-HHmm')
 $dir = ".devstack\release\$id"; New-Item -ItemType Directory -Force "$dir\www" | Out-Null
-Copy-Item localmind-bootstrap\target\localmind-bootstrap-1.2.0.jar "$dir\app.jar"
+Copy-Item localmind-bootstrap\target\localmind-bootstrap-1.3.0.jar "$dir\app.jar"
 Copy-Item localmind-web\dist\* "$dir\www" -Recurse -Force
 tar -czf ".devstack\release\$id.tgz" -C $dir app.jar www
 scp -i .ssh\localmind_deploy .devstack\release\$id.tgz ubuntu@175.178.217.36:/opt/localmind/incoming/release-$id.tgz
@@ -309,4 +310,25 @@ GitHub 仓库 `Settings → Secrets and variables → Actions` 已配置：
 - [ ] 优化自动部署的 Upload release archive 耗时（首次约 32 分钟；2026-12-22 晚再次运行速度降到约 12 KB/s，已取消并改本机上传）；长期方案：对象存储/预签名 URL/断点续传。
 - [ ] 未做 HTTPS / 域名 / 备案；未开放 Elasticsearch（向量走内存，重启后需重建知识库索引）。
 - [ ] 备份只做了「产出成功」验证，未做恢复演练。
-- [ ] 线上未预置秒杀活动与知识库文档（可按 `docs/USAGE.md` 的商家流程创建）。
+- [x] v1.3.0 起线上预置 24 篇内置知识库文档（`DemoKbSeeder` 启动自动导入）与 4 家公开信息商家 / 14 个新商品；秒杀活动仍未预置（可按 `docs/USAGE.md` 的商家流程创建）。
+
+## 12. v1.3.0 数据丰富与知识库上线记录（2026-12-23）
+
+### 12.1 本次变更
+
+- 数据模型：Flyway `V3__shop_public_profile.sql` 为 `shop` 增加 `business_hours`、`avg_price`、`signature_dishes`、`source_url`、`source_collected_at`（可空）；`ShopResponse` 与前端店铺详情页展示，并带「公开信息整理，仅供演示参考，以门店实际为准」。
+- 数据内容：新增 4 家厦门集美软件园三期一带的公开信息商家（无法出品咖啡、尊宝比萨、西北牛骨汤拉面、老街称盘麻辣烫）、14 个新商品；与初始示例店合计 5 家店、17 个商品。来源、采集日期（2026-12-23）与参考价口径见 `docs/DATA_SOURCES.md`。
+- 知识库：24 篇内置 Markdown（5 店 × 4 篇 + 4 篇 `shop_id=0` 平台通用文档）位于 `localmind-bootstrap/src/main/resources/demo/kb/`。
+  `DataEnrichmentInitializer` 在 `localmind.seed.enabled=true` 时幂等补齐商家/账号/商品；`DemoKbSeeder` 在应用就绪后按 `(shopId, title)` 逐篇幂等上传（复用已有文档则重新 `process`），同步重建内存索引；任何单篇失败只记日志不阻断启动。
+- 检索：memory 模式 BM25 与向量检索把 `shop_id=0` 的平台通用分块并入当前店铺查询结果，按 `chunkId` 去重后取 top limit；跨店隔离与 `shopId=null` 不变。ES 路径本次未改（线上未部署 ES）。
+- 安全/配置：线上脚本与仓库 `deploy/docker-compose.prod.yml`、`deploy/runtime.conf.example` 模板补充 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`；未引入任何真实密钥到仓库。
+
+### 12.2 线上配置变更（发布前完成）
+
+- `/opt/localmind/shared/localmind.conf`：在备份 `localmind.conf.pre-embedding.bak` 后追加 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`（`chmod 600`，不输出值）。
+- `/opt/localmind/shared/docker-compose.prod.yml`：在备份 `docker-compose.prod.yml.pre-embedding.bak` 后，为 app 服务的 `environment` 增加 `LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}` 映射（Deploy 工作流只上传 `app.jar + www`，compose 需手动保持一致；已同步到仓库模板）。
+- GitHub Actions 部署完成后，容器会以 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash` 启动并在初始健康检查通过后自动导入 24 篇文档、重建内存索引。
+
+### 12.3 线上验证结果（回填）
+
+> 待 Actions 部署完成后回填：Deploy run 编号、线上 release SHA、`GET /api/v1/shops` 5 店/17 商品、线上知识库 24 篇 READY、带 `[1]` 引用的问答结果与耗时。

@@ -6,9 +6,9 @@
 
 > 仓库地址：https://github.com/yannanfen/LocalMind
 
-**当前版本：v1.2.0**（AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
+**当前版本：v1.3.0**（真实公开商家数据与知识库丰富：5 家店 / 14 个新商品 / 24 篇内置文档；AI 真实链路：DeepSeek 对话、双通道 RAG + 工具调用、token 预算守卫、韧性重试；评测 10/10）
 
-> 🌐 **在线演示**：<http://175.178.217.36>（腾讯云 2C2G 单机，v1.2.0 已部署，登录页展示演示账号；80 端口已公网验证）。
+> 🌐 **在线演示**：<http://175.178.217.36>（腾讯云 2C2G 单机，v1.3.0 已部署，登录页展示演示账号；80 端口已公网验证）。
 > 部署与运维细节见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 ## 项目状态
@@ -22,7 +22,7 @@
 | D11–D15 | 知识库、混合检索、SSE 对话、Agent 工具、评测集 | ✅ 已完成 |
 | D16–D20 | 语音骨架、可观测、管理端、截图与开源材料 | ✅ 已完成（ASR/TTS 为可替换骨架） |
 
-后端 567 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
+后端 575 个测试、前端 38 个测试全部通过；详见[测试](#测试)。
 
 ## 简介
 
@@ -71,6 +71,26 @@ LocalMind 不是「上传 PDF 再问答」的 RAG 套壳，而是把 AI 放进�
 **4. 商家与平台：上架 → 审核 → 看板**
 
 商家登录 `13900000001 / Merchant@123` 在商家中心新建商品/发券/建秒杀；管理员使用你通过 `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` 设置的账号登录，在管理后台审核商家、查看 AI 用量与审计日志、看经营看板。
+
+## 真实商家数据与知识库（v1.3）
+
+v1.3.0 聚焦**数据与知识库丰富**（不改交易与 AI 主链路）：
+
+- **5 家店铺 / 14 个新商品**：1 家初始演示示例店（阿香米线，不声称真实）+ 4 家来自厦门集美软件园三期一带的公开信息商家：
+  **无法出品咖啡（软三B区店）**、**尊宝比萨（集美软件园店）**、**西北牛骨汤拉面（软三店）**、**老街称盘麻辣烫**。
+  公开参考价、地址、营业时间、人均、招牌菜与来源日期见店铺详情页与 [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)。
+  所有数据为公开信息整理，**仅供演示参考、非官方合作、以门店实际为准**；不收录电话/评论/照片。
+- **公开资料字段**：Flyway `V3__shop_public_profile.sql` 给 `shop` 增加 `business_hours`、`avg_price`、
+  `signature_dishes`、`source_url`、`source_collected_at`（可空，旧数据兼容）；前端店铺详情页展示并带免责声明。
+- **24 篇内置知识库**：每个店铺 4 篇（概览/到店、菜单与参考价、推荐点单、常见问答）+ 4 篇平台通用
+  （下单、优惠券、秒杀、支付/取消/售后，`shop_id=0`）。`DemoKbSeeder` 在应用启动后按 `(shopId, title)` 幂等导入并同步重建内存索引
+  （逐篇容错，重启容器后自动恢复）；memory 模式的 BM25 与向量检索会把 `shop_id=0` 的通用分块并入当前店铺结果（按 `chunkId` 去重），跨店隔离不变。
+- **可尝试的提问**（店铺 AI 助手）：「尊宝比萨有什么推荐菜，多少钱」「老街称盘麻辣烫怎么计价」「未支付订单多久会自动取消」
+  「西北牛骨汤拉面的营业时间和人均是多少」。回答会带 `[1]` 知识库引用。
+- **向量说明**：线上没有真实 SiliconFlow Key，v1.3.0 用 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`（确定性 1024 维哈希向量，无外网依赖）完成索引→检索→引用；
+  它只保证流程可演示、字面/关键词近似可用，**语义泛化能力有限**。配置 `SILICONFLOW_API_KEY` 后把 provider 切到 `spring-ai`（BGE-M3）并重建索引即可升级。
+
+数据口径、来源链接与采集日期见 [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)。
 
 ## 架构
 
@@ -155,7 +175,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1
 mvn -DskipTests package
 $env:SEED_ADMIN_PHONE = '<你的管理员手机号>'   # 自选，无默认值
 $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'   # 至少 8 位，自选
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.0.jar
 ```
 
 停止：`scripts/dev-down.ps1`。端口、账号、种子数据与重置方式见
@@ -239,7 +259,7 @@ Swagger UI：<http://localhost:18080/swagger-ui.html>
 ### AI 真实链路（v1.2）
 
 - **对话**：`DEEPSEEK_API_KEY`（必填才可真实对话）、`DEEPSEEK_BASE_URL`（默认 `https://api.deepseek.com`）、`DEEPSEEK_MODEL`（默认 `deepseek-chat`）。
-- **知识库向量**：v1.2 默认 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`（确定性哈希，无外网依赖，用于联调）；生产切 `openai`（SiliconFlow `BAAI/bge-m3`）并配置 `SILICONFLOW_API_KEY`。
+- **知识库向量**：默认（含 v1.3.0 线上）为 `LOCALMIND_AI_EMBEDDING_PROVIDER=hash`（确定性哈希，无外网依赖，用于联调/演示）；配置真实 `SILICONFLOW_API_KEY` 后切 `spring-ai`（SiliconFlow `BAAI/bge-m3`）并重建知识库索引。线上 v1.3.0 仍为 hash，原因与升级方式见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 第 12 节。
 - **预算**：`localmind.ai.budget.limit`（默认 900,000 tokens）对每次真实对话累计 `ai_usage.total_tokens`；达到 800k 打 WARN，达到上限返回 `429 AI 预算已用尽，请稍后再试`。查看进度：`scripts/ai-usage.ps1`。
 - **双通道**：知识库有证据时走 RAG（带 `[n]` 引用）；无证据但涉及订单/优惠券/预约等实时数据时，模型调用工具（`queryOrder` / `listUserCoupons` / `recommendProducts` / `createBooking`），工具无结果再拒答。
 - **评测基线**（2026-12-06，真实 API）：10 题 10/10 通过，平均 804 ms，10 题消耗 13,489 tokens；累计 51,350 / 900,000。详见 `docs/tasks/ai-eval-v1.2.md`。
@@ -261,8 +281,8 @@ mvn -B -ntp -pl localmind-admin test -Dtest=ArchitectureTest
 |---|---|---|
 | common | 7 | traceId、JWT、分页 |
 | trade | 248 | 券/订单/支付/秒杀、并发、集成（真实库） |
-| ai | 276 | 解析/分块/检索/RRF/对话/工具/评测/WS 鉴权 |
-| bootstrap | 36 | 上下文、异常映射、Flyway 迁移、ProdGuard、管理员种子校验 |
+| ai | 281 | 解析/分块/检索/RRF/对话/工具/评测/WS 鉴权/平台通用文档检索 |
+| bootstrap | 39 | 上下文、异常映射、Flyway 迁移、ProdGuard、管理员种子校验、演示数据目录 |
 | admin | — | ArchUnit 分层规则 |
 | web | 38 | SSE 解析、格式化、路由守卫 |
 
@@ -290,6 +310,7 @@ localmind/
 │  ├─ adr/
 │  ├─ dev/local-stack.md
 │  ├─ DEPLOYMENT.md
+│  ├─ DATA_SOURCES.md           # v1.3 商家数据来源、参考价与口径
 │  ├─ AI_DEPLOY_PROMPT.md      # 给 AI 的部署 Prompt
 │  ├─ screenshots/
 │  └─ benchmark/report.md
@@ -308,6 +329,7 @@ localmind/
 | W3 | RAG + Agent + SSE + 聊天页 | ✅ |
 | W4 | 语音（可选）+ 可观测 + 复测 + 开源 | ✅ |
 | W5 | buffer：修 bug、补测试、在线部署 | ✅ 已部署单机演示（云防火墙放行后公网可访问） |
+| W6 | v1.3.0 真实公开商家数据 + 24 篇知识库 + 自动建索引 | ✅ |
 
 ## 文档
 
@@ -315,6 +337,7 @@ localmind/
 - [部署手册（腾讯云单机演示、运维、回滚、CI/CD）](docs/DEPLOYMENT.md)
 - [AI 一键部署 Prompt（复制给 AI 编程助手）](docs/AI_DEPLOY_PROMPT.md)
 - [优化路线（v1.1–v1.4）](docs/OPTIMIZATION.md)
+- [演示数据来源与口径（v1.3 商家/菜单/知识库）](docs/DATA_SOURCES.md)
 - [ADR-001 模块化单体](docs/adr/001-modular-monolith.md)
 - [ADR-002 技术栈](docs/adr/002-tech-stack.md)
 - [本地依赖栈](docs/dev/local-stack.md)

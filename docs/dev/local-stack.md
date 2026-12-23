@@ -31,7 +31,7 @@ mvn -DskipTests package
 # 管理员初始账号没有默认值，首次启动前由你设置
 $env:SEED_ADMIN_PHONE = '<你的管理员手机号>'
 $env:SEED_ADMIN_PASSWORD = '<你的管理员密码>'
-java -jar localmind-bootstrap/target/localmind-bootstrap-1.2.0.jar
+java -jar localmind-bootstrap/target/localmind-bootstrap-1.3.0.jar
 ```
 
 应用默认连 `127.0.0.1:3307`，可用环境变量覆盖：`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`。

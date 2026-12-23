@@ -3,6 +3,35 @@
 所有重要变更记录在此文件，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-23
+
+数据与知识库丰富版本：只新增真实公开商家资料、店铺公开展示字段与内置知识库，不改交易/AI 主链路。
+
+### Added
+
+- **真实公开商家数据**：新增 4 家厦门集美软件园三期一带的公开信息商家（无法出品咖啡、尊宝比萨、西北牛骨汤拉面、老街称盘麻辣烫），
+  共 14 个新商品（公开参考价）；与初始演示示例店合计 5 家店。公开信息整理、仅供演示参考，详见 `docs/DATA_SOURCES.md`。
+- Flyway `V3__shop_public_profile.sql`：`shop` 增加 `business_hours`、`avg_price`、`signature_dishes`、`source_url`、`source_collected_at`（可空）；
+  `Shop`/`ShopResponse` 与前端 `Shop` 类型、店铺详情页展示营业时间/人均/招牌菜/来源/采集日期与免责声明（`ShopRequest` 不变）。
+- `demo/demo-data.json` 数据清单 + `DataEnrichmentInitializer` 幂等种子（4 个演示商家账号 `13900000011`–`13900000014`、4 家新店、14 个新商品）；
+  管理员/用户/商家初始密码与 `DataInitializer` 校验逻辑不变。
+- 24 篇内置知识库 Markdown：5 店 × 4 篇 + 4 篇平台通用（`shopId=0`）；`DemoKbSeeder` 在应用启动后逐篇幂等上传并同步重建内存索引
+  （复用已有 `(shopId, title)` 文档，逐篇 try/catch，重启容器后自动恢复可检索）。
+- memory 模式 BM25 与向量检索纳入 `shop_id=0` 平台通用分块并按 `chunkId` 去重（跨店隔离与 `shopId=null` 行为不变）。
+- `docs/DATA_SOURCES.md`：来源链接、采集日期（2026-12-23）、参考价口径与免责声明；`docs/tasks/{prompt-v1.3.0.md,v1.3.0-tasks.md}`。
+- 测试：`DemoDataCatalogTest`、`PlatformDocMemorySearchTest`，Flyway/集成测试覆盖 V3 新列；后端 575 个、前端 38 个测试全部通过。
+
+### Changed
+
+- 版本号升为 `1.3.0`（poms、OpenApiConfig、`application.yml` info、前端 package.json/package-lock、脚本与文档示例 jar 名）。
+- `deploy/docker-compose.prod.yml`、`deploy/runtime.conf.example` 增加 `LOCALMIND_AI_EMBEDDING_PROVIDER`（线上使用 `hash`）；
+  README / USAGE / DEPLOYMENT / OPTIMIZATION 更新 v1.3 数据、知识库演示与已知限制。
+
+### Known limitations
+
+- 线上无真实 SiliconFlow Key，使用确定性 hash 向量（无语义泛化能力）；配置 `SILICONFLOW_API_KEY` 后切 `spring-ai`（BGE-M3）并重建索引。
+- 公开资料未实地核验，价格/营业时间可能变化；不包含电话、评论原文与照片。
+
 ## [Unreleased]
 
 ### Added

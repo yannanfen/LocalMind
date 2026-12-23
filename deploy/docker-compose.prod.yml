@@ -132,6 +132,8 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
       VECTOR_STORE: memory
       ES_HEALTH: "false"
+      # 线上无真实 SiliconFlow Key：确定性 hash 向量完成索引→检索→引用；配置 SILICONFLOW_API_KEY 后改 spring-ai 并重建索引
+      LOCALMIND_AI_EMBEDDING_PROVIDER: ${LOCALMIND_AI_EMBEDDING_PROVIDER:-hash}
       SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-localmind-demo-placeholder}
       KB_STORAGE_DIR: /data/kb
       JAVA_TOOL_OPTIONS: "-Xms160m -Xmx448m -XX:MaxMetaspaceSize=192m"

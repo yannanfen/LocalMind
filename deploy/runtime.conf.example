@@ -14,3 +14,5 @@ DEEPSEEK_API_KEY=sk-change-me
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-chat
 SILICONFLOW_API_KEY=localmind-demo-placeholder
+# 向量化实现：hash=确定性本地向量（无外网依赖，演示默认）；配置真实 SILICONFLOW_API_KEY 后可改为 spring-ai（BGE-M3）并重建索引
+LOCALMIND_AI_EMBEDDING_PROVIDER=hash
